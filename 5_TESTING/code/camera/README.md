@@ -1,6 +1,6 @@
 # T-012 camera bring-up tools
 
-Tools for the T-012 camera test in the ESP-IDF project ([1_XAIO_SW/code](../../../1_XAIO_SW/doc/README.md), component `icvsp_camera`).
+Tools for the T-012 camera test in the ESP-IDF project ([1_XAIO_SW/code](../../../1_XAIO_SW/code/), component `icvsp_camera`).
 Test cases and results: [T-012 camera test cases](../../doc/camera/T-012-camera-test-cases.md).
 
 | File | What it does | Runs on |

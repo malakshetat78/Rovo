@@ -40,8 +40,6 @@ python build.py prod flash monitor -p <PORT>
 
 `<PORT>` is `COM5` on Windows, `/dev/cu.usbmodem1101` on macOS, `/dev/ttyACM0` on Linux. Build types: `prod` (for
 the car), `dev` (debug version) and the one-part test builds `smoke`, `camera`, `imu`, `gnss`, `ble`, `report`.
-Step by step, with bring-up on a new board: [BUILD_AND_FLASH.md](1_XAIO_SW/doc/BUILD_AND_FLASH.md). Wiring and
-reference: [1_XAIO_SW/doc/README.md](1_XAIO_SW/doc/README.md).
 
 ## Engine: simulated results
 

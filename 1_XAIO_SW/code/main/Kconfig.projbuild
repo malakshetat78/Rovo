@@ -5,7 +5,7 @@ choice ICVSP_BUILD_TYPE
     default ICVSP_BUILD_TEST
     help
         Set by the build type's sdkconfig layer (sdkconfig.prod, sdkconfig.dev); the one-part test firmwares are
-        "test". See 1_XAIO_SW/doc/BUILD_AND_FLASH.md.
+        "test".
     config ICVSP_BUILD_PRODUCTION
         bool "Production: the all-in-one firmware that goes in the car"
     config ICVSP_BUILD_DEV
