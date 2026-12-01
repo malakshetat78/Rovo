@@ -1,5 +1,5 @@
 # PRODUCTION build: the firmware that goes in the car. Layer on top of sdkconfig.defaults and sdkconfig.ecu.
-# Build it with:  python build.py prod        (see 1_XAIO_SW/doc/BUILD_AND_FLASH.md)
+# Build it with:  python build.py prod
 CONFIG_ICVSP_BUILD_PRODUCTION=y
 # Smaller, faster code than the debug default (-Os instead of -Og)
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y

@@ -11,7 +11,7 @@
 
 After the type, any idf.py actions can follow (build, flash, monitor, size, menuconfig, fullclean). With no action
 it builds. Each type builds in its own folder (build_prod, build_dev, build_camera, ...). The types and their
-settings come from CMakePresets.json, the same list VS Code shows. See 1_XAIO_SW/doc/BUILD_AND_FLASH.md.
+settings come from CMakePresets.json, the same list VS Code shows.
 """
 import json
 import os
