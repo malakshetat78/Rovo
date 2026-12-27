@@ -163,6 +163,10 @@ class Service:
         rows = self.store.reports_since(self._oldest(now))
         for r in rows:
             eng.ingest_dict(json.loads(r["line"])["event"])
+        warned = self.store.warned_devices(self.cfg.pass_confidence * self.cfg.warned_pass_factor)
+        for h in self.store.active_hazards() if warned else ():
+            for key in h["evidence"]:
+                eng.warned.setdefault(key, set()).update(warned.get(h["hazard_id"], ()))
         return eng, rows
 
     def _oldest(self, now: float) -> float:
@@ -258,6 +262,8 @@ class Service:
                     log_lines.append(f"{e.source}: report {e.event_id} {word}")
             if confirmed:
                 for e in d.contra:
+                    if e.warned:        # steering around it after our warning is not a missed detection
+                        continue
                     if self.store.add_reputation_event(e.source, hazard_id, "missed_confirmed", 0.0, 0.5, now):
                         log_lines.append(f"{e.source}: missed confirmed {hazard_id}")
         return log_lines

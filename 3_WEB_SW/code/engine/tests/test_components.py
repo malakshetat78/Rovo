@@ -210,6 +210,50 @@ class PassGaps(unittest.TestCase):
         self.assertIsNone(pass_time(trace, spot.lat, spot.lon, 90, Config(pass_max_gap_s=2.9)))
 
 
+class WarnedVehicles(unittest.TestCase):
+    """Two trusted cars report a hazard, then others pass it without reporting. Their drivers were warned about it."""
+
+    def engine(self, type_: str = "pothole", passes: int = 1, warned_report: tuple[str, str] = ("A", "a")) -> Engine:
+        eng = Engine(CFG)
+        for vid in "AB":
+            eng.rep.seed(vid, 20, 2)
+            ev = event(event_id=vid.lower(), source=vid, type=type_)
+            eng.ingest_event(ev)
+            eng.ingest_beacon(beacon_at(ev))
+        for n in range(passes):
+            eng.rep.seed(f"X{n}", 20, 2)
+            for k in range(-2, 3):
+                lat, lon = offset(30.0444, 31.2357, 0, 16.7 * (k + 0.5))
+                eng.ingest_beacon(Beacon(f"X{n}", BASE_T + 60 * (n + 1) + k, lat, lon, 16.7, 90))
+        eng.warned[warned_report] = {f"X{n}" for n in range(passes)}
+        return eng
+
+    def decide(self, *args, **kw):
+        (decision,) = self.engine(*args, **kw).decide(BASE_T + 1200).decisions
+        return decision
+
+    def test_warned_driver_counts_less_against_a_pothole(self):
+        warned, other = self.decide(), self.decide(warned_report=("A", "about-another-hazard"))
+        self.assertAlmostEqual(warned.contra[0].weight, CFG.warned_pass_factor * other.contra[0].weight)
+        self.assertTrue(any("had a warned driver" in r for r in warned.reasons))
+        self.assertFalse(any("had a warned driver" in r for r in other.reasons))
+
+    def test_warned_driver_counts_fully_against_a_speed_bump(self):
+        """A speed bump spans the road, so a warned driver cannot steer around it."""
+        self.assertAlmostEqual(self.decide("speed_bump").contra[0].trust.c, CFG.pass_confidence)
+
+    def test_many_warned_drivers_still_remove_a_pothole_nobody_else_reports(self):
+        """Otherwise a false or repaired pothole would keep its warning until it expires."""
+        self.assertIn(self.decide(passes=2).state.value, ("corroborated", "confirmed"))
+        self.assertEqual(self.decide(passes=12).state.value, "suppressed")
+
+    def test_warned_driver_loses_no_reputation(self):
+        eng = self.engine()
+        before = eng.rep.score("X0")
+        eng.settle(eng.decide(BASE_T + 1200))
+        self.assertEqual(eng.rep.score("X0"), before)
+
+
 class TraceFormat(unittest.TestCase):
     def test_export_and_reload_gives_the_same_decision(self):
         out = run(SCENARIOS["duplicates"])

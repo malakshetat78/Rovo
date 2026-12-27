@@ -55,7 +55,9 @@ python3 -m icvsp.demo --from out/sybil
 4. **Merge** reports of the same type within 10 m and the same direction into one hazard.
 5. **Negative evidence**: vehicles whose beacons cross the spot (same direction, detector on)
    without reporting count against it, weighted by λ = 0.8. Two positions more than 3 s apart
-   (`pass_max_gap_s`) do not prove a pass: the route in between is unknown.
+   (`pass_max_gap_s`) do not prove a pass: the route in between is unknown. If the driver was
+   warned about a pothole, a silent pass counts at 25% (`warned_pass_factor`), because the driver
+   may have steered around it. A pass that was counted before the warning keeps its full weight.
 6. **Independence**: identities whose traces stay within 2 m of each other are one source
    (union-find). *Without a certifying authority, Sybil identities can't be prevented, only
    detected and discounted (Douceur 2002).*
@@ -112,6 +114,8 @@ small converter is all that's needed to move to SUMO traffic in weeks 7–9.
   loss, a lost report can look like "saw nothing". This is a real design question for the protocol.
 - Ignoring passes across a position gap also drops honest "nothing here" evidence. In areas with
   GNSS outages, attackers with a good history can then raise more false warnings.
+- A false or repaired pothole needs about four times as many silent passes to disappear once every
+  passing driver is warned about it. The engine cannot see whether a car really steered around it.
 - The independence check only catches identities that share a trajectory. A coordinated
   attack by genuinely separate vehicles is not detected.
 - Weights, λ and thresholds are hand-picked. Comparing against Bayesian or Dempster–Shafer
