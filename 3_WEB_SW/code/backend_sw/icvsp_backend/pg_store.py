@@ -312,11 +312,13 @@ class PgStore:
                           where a.last_alerted_at <= to_timestamp(%s)""",
                        (user_id, hazard_id, now, now - cooldown_s)).rowcount == 1
 
-    def warned_devices(self) -> dict[str, set[str]]:
+    def warned_devices(self, warned_c: float) -> dict[str, set[str]]:
         out: dict[str, set[str]] = {}
         for r in self._x("""select a.hazard_id::text as hazard_id, u.device_id from public.alert_deliveries a
                             join public.user_devices u using (user_id)
-                            join public.hazards h using (hazard_id) where h.state <> 'expired'""").fetchall():
+                            join public.hazards h using (hazard_id) where h.state <> 'expired' and not exists (
+                                select 1 from public.hazard_passes p where p.hazard_id = a.hazard_id
+                                and p.device_id = u.device_id and p.c > %s)""", (warned_c,)).fetchall():
             out.setdefault(r["hazard_id"], set()).add(r["device_id"])
         return out
 

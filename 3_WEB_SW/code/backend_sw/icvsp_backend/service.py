@@ -163,7 +163,7 @@ class Service:
         rows = self.store.reports_since(self._oldest(now))
         for r in rows:
             eng.ingest_dict(json.loads(r["line"])["event"])
-        warned = self.store.warned_devices()
+        warned = self.store.warned_devices(self.cfg.pass_confidence * self.cfg.warned_pass_factor)
         for h in self.store.active_hazards() if warned else ():
             for key in h["evidence"]:
                 eng.warned.setdefault(key, set()).update(warned.get(h["hazard_id"], ()))

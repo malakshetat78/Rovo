@@ -426,6 +426,23 @@ class WarnedDrivers(Case):
         self.assertEqual(len(h["passes"]), 3)
         self.assertNotEqual(h["state"], "confirmed")
 
+    def test_warning_after_a_silent_pass_does_not_weaken_that_pass(self):
+        """Otherwise our own warnings would confirm a hazard without any new report."""
+        self.hazard(self.REPORTERS)
+        driver = self.new_user()
+        self.owned_car(driver, "car-x", vetted=True)
+        self.drive("car-x", self.clock.t)
+        self.clock.t += 120
+        self.svc.evaluate(self.clock.t)
+        before = self.store.active_hazards()[0]["state"]
+        self.assertEqual(before, "corroborated")
+        lat, lon = at(0, -300)
+        r = self.client.post("/hazards/ahead", json={"lat": lat, "lon": lon, "heading_deg": 90.0}, headers=driver)
+        self.assertTrue(r.json()["hazards"][0]["alert"])
+        for _ in range(2):
+            self.svc.evaluate(self.clock.t)
+            self.assertEqual(self.store.active_hazards()[0]["state"], before)
+
     def test_warning_about_a_speed_bump_changes_nothing(self):
         """A speed bump spans the road, so a warned driver cannot steer around it."""
         self.hazard(self.REPORTERS, type_="speed_bump")

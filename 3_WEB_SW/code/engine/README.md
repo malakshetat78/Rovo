@@ -57,7 +57,7 @@ python3 -m icvsp.demo --from out/sybil
    without reporting count against it, weighted by λ = 0.8. Two positions more than 3 s apart
    (`pass_max_gap_s`) do not prove a pass: the route in between is unknown. If the driver was
    warned about a pothole, a silent pass counts at 25% (`warned_pass_factor`), because the driver
-   may have steered around it.
+   may have steered around it. A pass that was counted before the warning keeps its full weight.
 6. **Independence**: identities whose traces stay within 2 m of each other are one source
    (union-find). *Without a certifying authority, Sybil identities can't be prevented, only
    detected and discounted (Douceur 2002).*
