@@ -16,3 +16,6 @@ each run in a `runN_.../` folder here. Never save coordinates (the firmware does
 | TC-ECU-08 | Real report to the phone | In a car (laptop logging), drive over a speed bump or pothole above 8 km/h | `ECU report signed #1`; the app shows the warning; `BLE acked` rises | not run |
 | TC-ECU-09 | Same report to the backend | As TC-ECU-08 with Wi-Fi (phone hotspot) in `sdkconfig.local` | `WIFI stored` rises; the backend has the same event ID the phone got | not run |
 | TC-ECU-10 | No report when stopped | Car stopped, shake the board | no `report signed` (speed below 8 km/h) | not run |
+| TC-ECU-11 | Power cut with reports waiting | Phone Bluetooth off, drive over 5 bumps until `STORE waiting=5`, unplug the power, plug in, turn Bluetooth on | `report store: flash, 5 report(s) from before the restart`; the backend has each of the 5 event IDs once; `STORE waiting=0` | not run |
+| TC-ECU-12 | Phone does not answer | Connect with nRF Connect, subscribe, send no ACK for 2 min | 3 attempts, `stalled`, then `trying stalled` about every 30 s; the report stays in `STORE waiting` | not run |
+| TC-ECU-13 | Flash writes and the IMU | As TC-ECU-11, compare `gaps` and `worst_loop` in the status lines before and after each report | `gaps` rises only a little; `flash_errors=0`, `missed=0` | not run |
