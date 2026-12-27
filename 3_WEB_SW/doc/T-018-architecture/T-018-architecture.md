@@ -67,17 +67,17 @@ Paths are short: `ECU` = `1_XAIO_SW/code`, `APP` = `2_FLUTTER_SW/code/lib`, `WEB
 | 4 | Hazard report | One signed, fixed message | `ECU/components/icvsp_core/device.cpp`, `signer.cpp` | Done | T-016 TC-BLE-10: 7 of 7 signed test reports |
 | 5 | Beacon builder | Shows where the car was | none | To build | Step 5 |
 | 6 | Device identity | Signs reports and beacons | `nvs` partition | Done | Used in TC-BLE-10 |
-| 7 | Report store | A power cut must not lose reports | RAM queue of 8 in `ECU/main/ecu_main.cpp` | Branch | Today a restart loses waiting reports. An NVS queue for the older BLE firmware is on `feat/ble-durable-nvs-queue`, with laptop tests. Step 4 adapts it |
+| 7 | Report store | A power cut must not lose reports | RAM queue of 8 in `ECU/main/ecu_main.cpp` | Branch | On `main` a restart loses waiting reports. The flash store is on `nourseen/t018-report-store`, with laptop tests. It is based on the NVS queue in `feat/ble-durable-nvs-queue`. Not run on the board |
 | 8 | Beacon ring | Holds beacons while the phone is away | none | To build | Step 5 |
-| 9 | BLE sender | Delivers one message at a time | `ECU/components/icvsp_ble/ble_test.cpp` | Partial | Reports pass T-016. Missing: beacons, and retry after a stall |
+| 9 | BLE sender | Delivers one message at a time | `ECU/components/icvsp_ble/ble_test.cpp` | Partial | Reports pass T-016. Missing: beacons. Retry after a stall is on `nourseen/t018-report-store` |
 | 10 | BLE receiver | Saves, then sends the ACK | `feat/flutter-ble-durable-ack` | Branch | Unit tests on the branch. A newer version (`shahesta/flutter-ble-warning`) passed T-016 run 2 but is not on GitHub. Step 2 starts from it if it is available |
 | 11 | Phone store | Keeps data when there is no internet | `APP/services/report_queue.dart` | Partial | Section 5, rules 3 and 4. Missing: beacon batches |
 | 12 | Uploader | Sends the same bytes, with retry | `APP/services/report_uploader.dart` | Partial | `report_upload_test.dart`. Missing: beacon batches |
 | 13 | Background service | Android stops the app when the screen is off | none | To build | Needs Bluetooth and foreground-service permissions. Step 7 |
 | 14 | `POST /reports` | Checks and stores a report | `WEB/backend_sw/icvsp_backend/service.py` | Done | `test_backend.py`, `test_postgres.py` |
-| 15 | `POST /beacons/device` | Checks and stores a signed batch | none | To build | `POST /beacons` exists but accepts unsigned phone positions. Step 5 |
+| 15 | `POST /beacons/device` | Checks and stores a signed batch | `WEB/backend_sw/icvsp_backend/service.py` | Branch | #46, with backend tests. On `main`, `POST /beacons` accepts only unsigned phone positions |
 | 16 | Database | Reports, beacons, hazards, devices, who was warned | `WEB/database/supabase` | Done | No new table is needed |
-| 17 | Trust engine | One report must not warn everyone | `WEB/engine/icvsp` | Partial | Engine tests exist. Missing: two rules in section 6. Step 3 |
+| 17 | Trust engine | One report must not warn everyone | `WEB/engine/icvsp` | Partial | Engine tests exist. The two rules in section 6 are in #44 and #45 |
 | 18 | `POST /hazards/ahead` | Warns only the drivers concerned | `WEB/backend_sw/icvsp_backend/ahead.py` | Done | `test_backend.py` |
 | 19 | Poller | Asks for hazards during a trip | `APP/services/hazard_alert_service.dart` | Partial | `hazard_alert_service_test.dart` exists, but CI does not run it. Step 2 |
 | 20 | Alert | Reaches the driver | `APP/screens/alert_screen.dart` | Partial | `alert_screen_test.dart`. Missing: the car's own detection, which arrives with part 10 |
@@ -94,10 +94,11 @@ test cases (TC-ECU-01 to 10) are still "not run".
 | Message | Format | Signed text starts with | Status |
 |---|---|---|---|
 | Hazard report | `{"event":{…},"sender","msg_id","utc_ms","signature"}` | `ICVSP-v1` | Exists, does not change |
-| Beacon batch | `{"beacons":{"schema_version","device_id","boot_id","batch_seq","points":[…]},"sender","msg_id","utc_ms","signature"}` | `ICVSP-beacon-v1` | Proposed |
+| Beacon batch | `{"beacons":{"schema_version","device_id","boot_id","batch_seq","points":[…]},"sender","msg_id","utc_ms","signature"}` | `ICVSP-beacon-v1` | Proposed, backend side in #46 |
 
 - A point is `[utc_ms, lat, lon, speed_mps, heading_deg, detector_on]`.
 - `detector_on` is true only when the IMU is healthy and calibrated, GNSS time is valid and the speed is 8 km/h or more.
+- `msg_id` of a batch is `<device_id>-<boot_id>-b<batch_seq>`.
 - The first JSON key tells the phone which message it received.
 - The different signed prefix means a beacon can never pass as a report.
 - **Limits:** a report is under 1,100 characters on the ECU, and the phone receiver and backend accept 2,048 bytes.
@@ -120,7 +121,8 @@ test cases (TC-ECU-01 to 10) are still "not run".
 5. **No ACK:** 3 tries, then again every 30 s and after every reconnect. Today the ECU stops until the next reconnect.
 6. **Expiry on the ECU and phone:** pothole 47 h, speed bump 13 days, just inside the backend limits of 48 h and 14
    days. Beacon batches on the phone: 13 days.
-7. **Full on the ECU:** the ring overwrites the oldest batch. The report store drops the oldest pothole first.
+7. **Full on the ECU:** the ring overwrites the oldest batch. The report store holds 128 reports
+   and drops the oldest speed bump first: a pothole is more dangerous, and a speed bump is easy to find again.
 8. **One beacon source per car:** the app stops sending its own GPS positions when the car has an ECU.
 
 ## 6. Trust engine: two rules to add
@@ -142,7 +144,8 @@ Simulated with the current engine: three trusted cars report a pothole.
 | **R2. GNSS gap** | Two points more than 3 s apart do not count as a pass. 3 s is a starting value, set by the test |
 
 - **Why "ever warned" and not "warned just before":** the table keeps only the last warning per driver. A later warning
-  would erase the earlier one, and an old pass would count again.
+  would erase the earlier one, and an old pass would count again. A pass that was counted before the first warning
+  keeps its full weight, so our own warnings never strengthen a pothole.
 - **Why 25 % and not 0 %:** simulated with 30 cars passing after three trusted reports, one every 5 minutes, all warned
   by the app, 70 % of warned drivers steering around the hole:
 
@@ -225,6 +228,7 @@ At least one of the reports must be of medium severity or higher.
 
 | Date | Change |
 |---|---|
+| 2026-12-27 | Report store: 128 reports, and the oldest speed bump is dropped first. A pass before the first warning keeps its full weight |
 | 2026-11-29 | First version |
 | 2026-12-27 | R1 changed after simulation: a warned driver's silent pass counts at 25 %, not 0 % |
 | 2026-12-27 | Later-phase items removed. Status and proof added for each part. Rules added for bad messages, a full phone store, stalled sending and warned drivers |
