@@ -202,11 +202,15 @@ class PgStore:
                    on conflict do nothing""", columns)
 
     def has_beacons(self, vehicle_id: str, rows: list[tuple]) -> bool:
-        old = {(r["vehicle_id"], r["t"], r["lat"], r["lon"], r["speed_mps"], r["heading_deg"], int(r["detector_on"]))
-               for r in self._x(f"""select {BEACON_COLUMNS} from public.beacons where vehicle_id = %s
-                                    and t between to_timestamp(%s) and to_timestamp(%s)""",
-                                (vehicle_id, rows[0][1], rows[-1][1])).fetchall()}
-        return old.issuperset(rows)
+        """Compared inside the database: Supabase rounds the doubles it returns to 15 digits."""
+        columns = [list(c) for c in zip(*rows)][1:]
+        return self._x("""select count(*) as n
+                          from unnest(%s::float8[], %s::float8[], %s::float8[], %s::float8[], %s::float8[], %s::int[])
+                               as v(t, lat, lon, speed, heading, det)
+                          join public.beacons b on b.vehicle_id = %s and b.t = to_timestamp(v.t) and b.lat = v.lat
+                               and b.lon = v.lon and b.speed_mps = v.speed and b.heading_deg = v.heading
+                               and b.detector_on = v.det::boolean""",
+                       (*columns, vehicle_id)).fetchone()["n"] == len(rows)
 
     def replace_beacons(self, vehicle_id: str, rows: list[tuple]) -> None:
         with self.transaction():
