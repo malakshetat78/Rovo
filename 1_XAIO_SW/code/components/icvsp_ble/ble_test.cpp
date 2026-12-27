@@ -32,12 +32,13 @@
 //        ACK the next one is made. An empty result is a failure (BLE FAIL line).
 //   link (start_ble_link, all-in-one ECU firmware): next_report() takes the next signed report from the ECU's
 //        queue; empty means none waiting, which is normal, so it asks again every 200 ms without a FAIL line.
-//        After an ACK the next queued report starts at once.
+//        After an ACK report_acked() tells the ECU to delete the report, and the next one starts at once. A
+//        stalled report is tried again every CONFIG_ICVSP_BLE_STALL_RETRY_MS.
 // In both modes the report bytes are taken first and the transport ID only after, so polling an empty queue never
 // uses up transport IDs.
 //
-// Known gaps (bench test): no pairing, bonding or owner check (any phone can connect and ACK); the
-// unacknowledged report is kept in RAM only (PROTOCOL.md asks for an NVS queue).
+// Known gaps (bench test): no pairing, bonding or owner check (any phone can connect and ACK). In test mode the
+// unacknowledged report is kept in RAM only; in link mode the ECU keeps it in flash (icvsp_board/report_store.h).
 #include "ble_test.h"
 
 #include <atomic>
@@ -83,9 +84,11 @@ constexpr size_t kMaxChunkBytes = 240;  // min(MTU - 3, 244) - 4 at MTU 247 and 
 constexpr uint32_t kRetryTimeoutMs = CONFIG_ICVSP_BLE_RETRY_MS;
 constexpr uint8_t kMaxAttempts = CONFIG_ICVSP_BLE_MAX_ATTEMPTS;
 constexpr uint32_t kSendTickMs = 30;
+constexpr uint32_t kStallRetryMs = CONFIG_ICVSP_BLE_STALL_RETRY_MS;
 constexpr uint32_t kReportGapMs = CONFIG_ICVSP_BLE_REPORT_GAP_MS;
 
 ReportMaker g_make_report = nullptr;
+ReportAcked g_report_acked = nullptr;
 bool g_link_mode = false;
 constexpr uint32_t kLinkPollMs = 200;  // link mode: how often an empty report queue is asked again
 std::atomic<uint32_t> g_acked_count{0};  // copy of g_acked_total for ble_link_status() (other tasks)
@@ -414,6 +417,7 @@ void ble_task(void*)
                 g_acked_count = g_acked_total;
                 log_line("BLE ACK accepted transport_id=%u (%lu acknowledged so far)\n", acked,
                          static_cast<unsigned long>(g_acked_total));
+                if (g_report_acked) g_report_acked();
                 reset_transport_state();
                 // test mode: the next test pothole after a pause; link mode: the next queued report at once
                 g_next_report_ms = millis() + (g_link_mode ? 1 : kReportGapMs);
@@ -423,6 +427,13 @@ void ble_task(void*)
                 static_cast<int32_t>(now - g_next_report_ms) >= 0) {
                 g_next_report_ms = 0;
                 start_new_report();
+            }
+
+            if (g_link_mode && g_stalled && g_connected && g_subscribed && now - g_last_send_ms >= kStallRetryMs) {
+                g_stalled = false;
+                g_attempt = 1;
+                g_next_fragment = 0;
+                log_line("BLE trying stalled transport_id=%u again\n", g_transport_id);
             }
 
             if (g_connected && g_subscribed && g_transport_id != 0 && !g_stalled) {
@@ -453,9 +464,10 @@ void ble_task(void*)
 
 namespace {
 
-void start_ble(ReportMaker source, bool link_mode)
+void start_ble(ReportMaker source, ReportAcked acked, bool link_mode)
 {
     g_make_report = source;
+    g_report_acked = acked;
     g_link_mode = link_mode;
     log_line("BLE starting BLE GATT server (ESP-IDF NimBLE, %s, no pairing)\n",
              link_mode ? "the ECU's signed reports" : "signed test reports");
@@ -490,9 +502,9 @@ void start_ble(ReportMaker source, bool link_mode)
 
 }  // namespace
 
-void start_ble_test(ReportMaker make_report) { start_ble(make_report, false); }
+void start_ble_test(ReportMaker make_report) { start_ble(make_report, nullptr, false); }
 
-void start_ble_link(ReportMaker next_report) { start_ble(next_report, true); }
+void start_ble_link(ReportMaker next_report, ReportAcked report_acked) { start_ble(next_report, report_acked, true); }
 
 BleLinkStatus ble_link_status()
 {
