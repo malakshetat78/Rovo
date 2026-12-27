@@ -25,6 +25,31 @@ A 201 says the report is **stored**, nothing about the hazard: `"evaluation": "p
 run yet. Read the result later with `GET /reports/{device_id}/{event_id}` (`pending`, `evaluated`, `rejected_by_engine`).
 An app must not show a report as a confirmed hazard because of its ACK.
 
+## Beacon batches: `POST /beacons/device`
+
+The device signs up to ten positions together. The phone forwards the line byte for byte, needs no sign-in, and handles
+the answers exactly as for a report. The first JSON key says which message it is: `event` goes to `/reports`, `beacons`
+goes here.
+
+```json
+{"beacons":{"schema_version":1,"device_id":"car-a","boot_id":1,"batch_seq":7,
+            "points":[[1790000000000,30.044400,31.235700,11.0,90.0,true]]},
+ "sender":"car-a","msg_id":"car-a-1-b7","utc_ms":1790000000000,"signature":"..."}
+```
+
+(Shown on several lines to be readable. The real message is one line.)
+
+| Field | Rule |
+|---|---|
+| Point | `[utc_ms, lat, lon, speed_mps, heading_deg, detector_on]`, 1 to 10 of them, each later than the one before |
+| `detector_on` | `true` only when the detector could have reported a hazard at that moment |
+| `msg_id` | `<device_id>-<boot_id>-b<batch_seq>` |
+| Signed bytes | As for a report, but starting with `ICVSP-beacon-v1` in place of `ICVSP-v1` |
+| Too old | Refused after 14 days, `stale` |
+
+Backend support comes first: the device and the app do not send this message yet. Once a car's device does, the app must
+stop sending its own positions for that car to `POST /beacons`: mixed points hide real passes.
+
 ## Who holds the message when
 
 - BLE acknowledgement and backend ACK are different things. The device keeps a report until the phone's BLE
