@@ -59,7 +59,7 @@ namespace {
 constexpr uint32_t kAppPeriodMs = 5;       // app loop: IMU data-ready is polled twice per 10 ms sample
 static_assert(pdMS_TO_TICKS(kAppPeriodMs) > 0, "the app period must be at least one tick: CONFIG_FREERTOS_HZ=1000 (sdkconfig.ecu)");
 constexpr uint32_t kStatusEveryMs = 5000;
-constexpr UBaseType_t kStoreQueueDepth = 8;  // hand-off to the store task (the store itself holds 32 reports)
+constexpr UBaseType_t kStoreQueueDepth = 8;  // hand-off to the store task (the store itself holds 128 reports)
 constexpr uint32_t kStoreMaintainMs = 60000;
 constexpr UBaseType_t kWifiQueueDepth = 4; // hand-off to the delivery task (which has its own 32-report queue)
 constexpr bool kWifiEnabled = CONFIG_ICVSP_WIFI_SSID[0] != '\0';
@@ -157,7 +157,7 @@ void start_store()
 {
     static NvsReportFlash flash;
     const bool saved = flash.begin();
-    // 36 KB: in PSRAM, like the other report buffers.
+    // 143 KB: in PSRAM, like the other report buffers.
     void* mem = heap_caps_malloc(sizeof(ReportStore), MALLOC_CAP_SPIRAM);
     g_store_q = xQueueCreateWithCaps(kStoreQueueDepth, sizeof(Line), MALLOC_CAP_SPIRAM);
     g_store_lock = xSemaphoreCreateMutex();

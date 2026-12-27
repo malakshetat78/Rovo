@@ -1,10 +1,10 @@
 # ICVSP ECU flash layout (8 MB flash). nvs and phy_init are at the same place as ESP-IDF's
 # "single app large" table we used before, so re-flashing keeps the device key, the IMU calibration
 # and the BLE boot counter. Only the app grows: 1.5 MB -> 3 MB. reports holds the signed reports the phone
-# has not taken yet (128 KB: 32 reports and spare pages against wear). The rest (about 4.8 MB) is free
+# has not taken yet (256 KB: 128 reports and spare pages against wear). The rest (about 4.7 MB) is free
 # for later (for example two app slots for updates over the air).
 # Name,   Type, SubType, Offset,   Size,   Flags
 nvs,      data, nvs,     0x9000,   0x6000,
 phy_init, data, phy,     0xf000,   0x1000,
 factory,  app,  factory, 0x10000,  3M,
-reports,  data, nvs,     0x310000, 0x20000,
+reports,  data, nvs,     0x310000, 0x40000,

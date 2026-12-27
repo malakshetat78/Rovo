@@ -40,12 +40,12 @@ OV3660 camera: one photo every 5 s, checked as a JPEG (runs alongside; no hazard
 - The key, IMU calibration and boot counter are read from NVS, which is never erased. The IMU calibration made
   with the T-010 firmware (type C there) is used here.
 
-- **A report for the phone is saved in flash first and deleted only after the phone's ACK** (32 reports, partition
+- **A report for the phone is saved in flash first and deleted only after the phone's ACK** (128 reports, partition
   `reports`). After a restart the waiting reports are sent again. If the power goes just after an ACK, one report is
   sent twice, and the backend answers `duplicate`.
 - A report the phone does not acknowledge is tried 3 times, then again every 30 s and after every reconnect.
 - Reports the backend would refuse as too old are deleted and counted: potholes after 47 hours, others after 13
-  days. When the store is full, the oldest pothole goes first, because it expires first.
+  days. When the store is full, the oldest speed bump goes first: potholes are more dangerous.
 
 ## The status line (every 5 s)
 

@@ -9,7 +9,7 @@ constexpr char kPartition[] = "reports";
 
 struct Key {
     char s[8];
-    explicit Key(size_t slot) { std::snprintf(s, sizeof s, "r%02u", static_cast<unsigned>(slot % 100)); }
+    explicit Key(size_t slot) { std::snprintf(s, sizeof s, "r%03u", static_cast<unsigned>(slot % 1000)); }
 };
 }  // namespace
 

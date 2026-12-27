@@ -43,7 +43,7 @@ struct FakeFlash : ReportFlash {
 };
 
 FakeFlash* flash;
-std::unique_ptr<ReportStore> store;  // ~36 KB: kept off the test's stack
+std::unique_ptr<ReportStore> store;  // ~143 KB: kept off the test's stack
 
 // A power cut: the RAM copy is gone, only the flash is left.
 void restart() {
@@ -148,18 +148,18 @@ void test_expired_reports_are_removed_and_counted() {
            deliver_all());
 }
 
-void test_full_store_drops_the_oldest_pothole_first() {
-    add(L("bump-0"));
-    add(L("pothole-1", "pothole"));
-    for (size_t i = 2; i < ReportStore::kCapacity; ++i) add(L("bump-" + std::to_string(i)));
-    add(L("new-1"));  // replaces the pothole
-    add(L("new-2"));  // no pothole left: replaces the oldest report
+void test_full_store_drops_the_oldest_speed_bump_before_any_pothole() {
+    add(L("pothole-0", "pothole"));
+    add(L("bump-1"));
+    for (size_t i = 2; i < ReportStore::kCapacity; ++i) add(L("pothole-" + std::to_string(i), "pothole"));
+    add(L("new-1", "pothole"));  // replaces the speed bump, although pothole-0 is older
+    add(L("new-2", "pothole"));  // no speed bump left: replaces the oldest pothole
     TEST_ASSERT_EQUAL_UINT32(2, store->stats().dropped);
     restart();
     const auto got = deliver_all();
     TEST_ASSERT_EQUAL_size_t(ReportStore::kCapacity, got.size());
-    TEST_ASSERT_EQUAL_STRING(L("bump-2").c_str(), got.front().c_str());
-    TEST_ASSERT_EQUAL_STRING(L("new-2").c_str(), got.back().c_str());
+    TEST_ASSERT_EQUAL_STRING(L("pothole-2", "pothole").c_str(), got.front().c_str());
+    TEST_ASSERT_EQUAL_STRING(L("new-2", "pothole").c_str(), got.back().c_str());
 }
 
 void test_report_dropped_while_sending_does_not_delete_another_one() {
@@ -230,7 +230,7 @@ int main(int, char**) {
     RUN_TEST(test_report_stays_until_the_phone_acknowledges_it);
     RUN_TEST(test_lost_erase_sends_the_same_bytes_again_after_a_restart);
     RUN_TEST(test_expired_reports_are_removed_and_counted);
-    RUN_TEST(test_full_store_drops_the_oldest_pothole_first);
+    RUN_TEST(test_full_store_drops_the_oldest_speed_bump_before_any_pothole);
     RUN_TEST(test_report_dropped_while_sending_does_not_delete_another_one);
     RUN_TEST(test_failed_flash_write_is_delivered_from_ram_and_tried_again);
     RUN_TEST(test_store_without_flash_works_from_ram);

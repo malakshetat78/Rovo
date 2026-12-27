@@ -73,11 +73,11 @@ void ReportStore::clear(size_t slot) {
     if (flash_ && !flash_->erase(slot)) ++stats_.flash_errors;
 }
 
-size_t ReportStore::oldest(bool potholes_only) const {
+size_t ReportStore::oldest(bool keep_potholes) const {
     size_t best = kCapacity;
     for (size_t i = 0; i < kCapacity; ++i) {
         const Entry& e = entries_[i];
-        if (e.id == 0 || (potholes_only && !e.pothole)) continue;
+        if (e.id == 0 || (keep_potholes && e.pothole)) continue;
         if (best == kCapacity || e.id < entries_[best].id) best = i;
     }
     return best;

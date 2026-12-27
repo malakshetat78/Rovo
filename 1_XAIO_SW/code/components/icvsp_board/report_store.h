@@ -5,7 +5,8 @@
 // Every report is held in RAM and in one flash slot. A report leaves the store in three ways only:
 //   remove()   the phone acknowledged it
 //   expired    too old for the backend to accept (pothole 48 h, speed bump 14 days, minus a margin)
-//   dropped    the store was full: the oldest pothole goes first, because it expires first
+//   dropped    the store was full: the oldest speed bump goes first. A pothole is more dangerous, and a speed bump is
+//              permanent, so other cars will report it again
 //
 // If the power goes between the ACK and the erase, the report is sent once more after the restart. The backend
 // answers "duplicate", so nothing is counted twice. If the flash fails, reports are still delivered from RAM.
@@ -32,7 +33,7 @@ public:
 
 class ReportStore {
 public:
-    static constexpr size_t kCapacity = 32;
+    static constexpr size_t kCapacity = 128;  // about two hours of a bad road at one report a minute
     static constexpr size_t kMaxLine = ReportQueue::kMaxLine;
     static constexpr int64_t kPotholeMaxAgeMs = 47LL * 3600 * 1000;
     static constexpr int64_t kOtherMaxAgeMs = 13LL * 24 * 3600 * 1000;
@@ -77,7 +78,7 @@ private:
     static bool fill(Entry& e, uint32_t id, const char* line, size_t n);
     void save(size_t slot);
     void clear(size_t slot);
-    size_t oldest(bool potholes_only) const;  // kCapacity when there is none
+    size_t oldest(bool keep_potholes) const;  // kCapacity when there is none
 
     ReportFlash* flash_;
     Entry entries_[kCapacity];

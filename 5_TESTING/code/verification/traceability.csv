@@ -291,7 +291,7 @@ F-108,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test
 F-109,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_report_stays_until_the_phone_acknowledges_it,(proposed:ECU-delivery)
 F-110,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_lost_erase_sends_the_same_bytes_again_after_a_restart,(proposed:ECU-delivery)
 F-111,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_expired_reports_are_removed_and_counted,(proposed:ECU-delivery)
-F-112,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_full_store_drops_the_oldest_pothole_first,(proposed:ECU-delivery)
+F-112,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_full_store_drops_the_oldest_speed_bump_before_any_pothole,(proposed:ECU-delivery)
 F-113,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_report_dropped_while_sending_does_not_delete_another_one,(proposed:ECU-delivery)
 F-114,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_failed_flash_write_is_delivered_from_ram_and_tried_again,(proposed:ECU-delivery)
 F-115,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_store_without_flash_works_from_ram,(proposed:ECU-delivery)
