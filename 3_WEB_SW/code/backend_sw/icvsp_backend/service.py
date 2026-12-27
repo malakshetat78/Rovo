@@ -23,7 +23,7 @@ from icvsp.validation import schema_errors
 from .ahead import AheadConfig, Route, straight_ahead
 from .store import Store
 from .store_errors import StoreUnavailable
-from .verify import MAX_INT64, REPORT, Envelope, Kind, Rejected, parse, verify_signature
+from .verify import BEACONS, MAX_INT64, REPORT, Envelope, Kind, Rejected, beacon_errors, parse, verify_signature
 
 log = logging.getLogger("icvsp.service")
 
@@ -142,6 +142,39 @@ class Service:
                 raise Rejected(422, "report time is in the future", "future")
             if t < now - self.cfg.max_age_s[hazard_type]:
                 raise Rejected(422, f"report too old for a {hazard_type}", "stale")
+
+    def submit_beacons(self, raw: bytes, now: float) -> dict:
+        """Positions signed by the device itself. Same answers as `submit`: an ACK after they are durably stored,
+        Rejected (final) or StoreUnavailable (retry the same line later)."""
+        env: Envelope | None = None
+        try:
+            env = parse(raw, BEACONS)
+            self._authenticate(env, BEACONS)
+            batch = env.event
+            errs = beacon_errors(batch)
+            if errs:
+                raise Rejected(422, "schema: " + "; ".join(errs), "schema")
+            if (batch.get("device_id") != env.sender
+                    or env.msg_id != f"{env.sender}-{batch['boot_id']}-b{batch['batch_seq']}"):
+                raise Rejected(422, "beacons device_id / boot_id / batch_seq differ from the signed envelope",
+                               "envelope_mismatch")
+            rows = [(env.sender, p[0] / 1000, float(p[1]), float(p[2]), float(p[3]), float(p[4]), int(p[5]))
+                    for p in batch["points"]]
+            sent_at = env.utc_ms / 1000
+            if max(rows[-1][1], sent_at) > now + FUTURE_TOLERANCE_S:
+                raise Rejected(422, "beacon time is in the future", "future")
+            # The ACK may have been lost, so a stored batch is answered before the age check, as for a report.
+            status = "duplicate"
+            if not self.store.has_beacons(env.sender, rows):
+                if min(rows[0][1], sent_at) < self._oldest(now):
+                    raise Rejected(422, "beacons too old for any hazard", "stale")
+                self.store.replace_beacons(env.sender, rows)
+                status = "accepted"
+            return {"status": status, "ack": "stored", "msg_id": env.msg_id, "device_id": env.sender,
+                    "points": len(rows)}
+        except Rejected as r:
+            self._log_rejection(now, env, r)
+            raise
 
     def add_beacons(self, beacons: list[dict]) -> int:
         rows = [(b["vehicle_id"], float(b["t"]), float(b["lat"]), float(b["lon"]), float(b["speed_mps"]),

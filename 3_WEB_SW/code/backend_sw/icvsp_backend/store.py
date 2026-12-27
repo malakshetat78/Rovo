@@ -247,6 +247,19 @@ class Store:
             if self.depth == 0:
                 self.db.commit()
 
+    def has_beacons(self, vehicle_id: str, rows: list[tuple]) -> bool:
+        """True if every one of these positions is already stored with the same values."""
+        old = {tuple(r) for r in self._x("SELECT * FROM beacons WHERE vehicle_id = ? AND t BETWEEN ? AND ?",
+                                         (vehicle_id, rows[0][1], rows[-1][1]))}
+        return old.issuperset(rows)
+
+    def replace_beacons(self, vehicle_id: str, rows: list[tuple]) -> None:
+        """Positions signed by the device win over unsigned ones the phone sent for the same moment."""
+        with self.transaction():
+            for r in rows:
+                self._x("DELETE FROM beacons WHERE vehicle_id = ? AND t = ?", (vehicle_id, r[1]))
+            self.add_beacons(rows)
+
     def beacons_since(self, t: float) -> list[sqlite3.Row]:
         return self._x("SELECT * FROM beacons WHERE t >= ? ORDER BY t", (t,)).fetchall()
 

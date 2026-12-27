@@ -201,6 +201,20 @@ class PgStore:
                    join public.devices d on d.device_id = v.id
                    on conflict do nothing""", columns)
 
+    def has_beacons(self, vehicle_id: str, rows: list[tuple]) -> bool:
+        old = {(r["vehicle_id"], r["t"], r["lat"], r["lon"], r["speed_mps"], r["heading_deg"], int(r["detector_on"]))
+               for r in self._x(f"""select {BEACON_COLUMNS} from public.beacons where vehicle_id = %s
+                                    and t between to_timestamp(%s) and to_timestamp(%s)""",
+                                (vehicle_id, rows[0][1], rows[-1][1])).fetchall()}
+        return old.issuperset(rows)
+
+    def replace_beacons(self, vehicle_id: str, rows: list[tuple]) -> None:
+        with self.transaction():
+            self._x("""delete from public.beacons where vehicle_id = %s
+                       and t in (select to_timestamp(x) from unnest(%s::float8[]) as x)""",
+                    (vehicle_id, [r[1] for r in rows]))
+            self.add_beacons(rows)
+
     def beacons_since(self, t: float) -> list[dict]:
         return self._x(f"select {BEACON_COLUMNS} from public.beacons where t >= to_timestamp(%s) order by t",
                        (t,)).fetchall()

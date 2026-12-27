@@ -15,6 +15,7 @@ MAX_LINE = 2048
 MAX_DEVICE_ID = 64
 MAX_EVENT_ID = 128
 MAX_INT64 = 2**63 - 1
+MAX_BATCH_POINTS = 10
 
 
 @dataclass(frozen=True)
@@ -86,3 +87,33 @@ def verify_signature(env: Envelope, public_key_hex: str, kind: Kind = REPORT) ->
         key.verify(env.signature, signed_bytes(env.sender, env.msg_id, env.utc_ms, env.payload, kind))
     except InvalidSignature:
         raise Rejected(401, "signature does not verify with the registered key", "bad_signature") from None
+
+
+def _number(v, low: float, high: float) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and low <= v <= high   # NaN fails too
+
+
+def _counter(v, low: int) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and low <= v <= MAX_INT64
+
+
+def beacon_errors(batch: dict) -> list[str]:
+    """Format check of a beacon batch. A point is [utc_ms, lat, lon, speed_mps, heading_deg, detector_on]."""
+    errs = [f"{name} must be {rule}" for name, ok, rule in (
+        ("schema_version", batch.get("schema_version") == 1 and _counter(batch.get("schema_version"), 1), "1"),
+        ("boot_id", _counter(batch.get("boot_id"), 0), "a whole number, 0 or more"),
+        ("batch_seq", _counter(batch.get("batch_seq"), 1), "a whole number, 1 or more")) if not ok]
+    points = batch.get("points")
+    if not isinstance(points, list) or not 1 <= len(points) <= MAX_BATCH_POINTS:
+        return errs + [f"points must be a list of 1 to {MAX_BATCH_POINTS}"]
+    last = -1
+    for i, p in enumerate(points):
+        if not (isinstance(p, list) and len(p) == 6 and _counter(p[0], 0) and _number(p[1], -90, 90)
+                and _number(p[2], -180, 180) and _number(p[3], 0, 150) and _number(p[4], 0, 360) and p[4] < 360
+                and isinstance(p[5], bool)):
+            errs.append(f"points[{i}] is not [utc_ms, lat, lon, speed_mps, heading_deg, detector_on]")
+        elif p[0] <= last:
+            errs.append(f"points[{i}] is not later than the point before it")
+        else:
+            last = p[0]
+    return errs
