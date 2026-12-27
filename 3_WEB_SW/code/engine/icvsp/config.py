@@ -33,6 +33,10 @@ class Config:
     pass_max_gap_s: float = 3.0          # positions further apart in time don't prove a pass (starting value)
     pass_window_s: float = 60.0          # pass-bys this long before the first report still count
     pass_confidence: float = 0.9         # how much a "saw nothing" pass is worth vs a detection
+    # A driver warned about one of these often steers around it, so a silent pass says less. It still counts a little:
+    # at 0 a false or repaired hazard would keep its warning until it expires.
+    avoidable_types: tuple[str, ...] = ("pothole",)
+    warned_pass_factor: float = 0.25     # what a warned driver's silent pass is worth vs any other (starting value)
     lam: float = 0.8                     # weight of negative evidence (λ)
     sybil_max_sep_m: float = 2.0         # identities closer than this on average move "as one"
     sybil_min_overlap: int = 3           # beacons in common needed to compare two traces

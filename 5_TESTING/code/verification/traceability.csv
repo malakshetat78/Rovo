@@ -267,6 +267,10 @@ T-54,Unit,3_WEB_SW/code/engine/tests/test_components.py,ReplayIds.test_same_even
 T-55,Unit,3_WEB_SW/code/engine/tests/test_components.py,PassGaps.test_silent_pass_with_continuous_positions_counts,FR-10
 T-56,Unit,3_WEB_SW/code/engine/tests/test_components.py,PassGaps.test_silent_pass_across_a_position_gap_does_not_count,FR-10
 T-57,Unit,3_WEB_SW/code/engine/tests/test_components.py,PassGaps.test_gap_limit_is_inclusive_and_configurable,FR-10
+T-58,Unit,3_WEB_SW/code/engine/tests/test_components.py,WarnedVehicles.test_warned_driver_counts_less_against_a_pothole,FR-10
+T-59,Unit,3_WEB_SW/code/engine/tests/test_components.py,WarnedVehicles.test_warned_driver_counts_fully_against_a_speed_bump,FR-10
+T-60,Unit,3_WEB_SW/code/engine/tests/test_components.py,WarnedVehicles.test_many_warned_drivers_still_remove_a_pothole_nobody_else_reports,FR-10 FR-12
+T-61,Unit,3_WEB_SW/code/engine/tests/test_components.py,WarnedVehicles.test_warned_driver_loses_no_reputation,FR-08
 F-91,Unit,5_TESTING/code/device_logic/test/test_event_builder/test_main.cpp,test_time_after_year_9999_is_refused_not_cut_off,FR-02 FR-25
 F-92,Integration,5_TESTING/code/device_logic/test/test_ecu_app/test_main.cpp,test_app_loop_never_touches_the_network,(proposed:ECU-delivery)
 F-93,Unit,5_TESTING/code/device_logic/test/test_uplink/test_main.cpp,test_retry_delay_counts_from_the_end_of_a_slow_attempt,(proposed:ECU-delivery)
