@@ -23,7 +23,7 @@ from icvsp.validation import schema_errors
 from .ahead import AheadConfig, Route, straight_ahead
 from .store import Store
 from .store_errors import StoreUnavailable
-from .verify import MAX_INT64, Envelope, Rejected, parse, verify_signature
+from .verify import MAX_INT64, REPORT, Envelope, Kind, Rejected, parse, verify_signature
 
 log = logging.getLogger("icvsp.service")
 
@@ -85,12 +85,7 @@ class Service:
         env: Envelope | None = None
         try:
             env = parse(raw)
-            dev = self.store.device(env.sender)
-            if dev is None:
-                raise Rejected(403, "unknown device", "unknown_device")
-            if dev["status"] != "ACTIVE":
-                raise Rejected(403, "device revoked", "device_revoked")
-            verify_signature(env, dev["public_key"])
+            self._authenticate(env, REPORT)
             ev = env.event
             errs = schema_errors(ev)
             if errs:
@@ -115,11 +110,23 @@ class Service:
             return {"status": "accepted", "ack": "stored", "event_id": ev["event_id"], "device_id": env.sender,
                     "stored_at": now, "evaluation": "pending"}
         except Rejected as r:
-            try:
-                self.store.reject(now, env.sender if env else None, env.msg_id if env else None, r.code, r.reason)
-            except StoreUnavailable:
-                log.warning("rejection not logged, database unavailable: %s", r.code)
+            self._log_rejection(now, env, r)
             raise
+
+    def _authenticate(self, env: Envelope, kind: Kind) -> None:
+        """The message comes from a registered, active device and was not changed on the way."""
+        dev = self.store.device(env.sender)
+        if dev is None:
+            raise Rejected(403, "unknown device", "unknown_device")
+        if dev["status"] != "ACTIVE":
+            raise Rejected(403, "device revoked", "device_revoked")
+        verify_signature(env, dev["public_key"], kind)
+
+    def _log_rejection(self, now: float, env: Envelope | None, r: Rejected) -> None:
+        try:
+            self.store.reject(now, env.sender if env else None, env.msg_id if env else None, r.code, r.reason)
+        except StoreUnavailable:
+            log.warning("rejection not logged, database unavailable: %s", r.code)
 
     def _repeat(self, old, env: Envelope) -> dict:
         if old["line"] != env.line:
