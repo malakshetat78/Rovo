@@ -54,7 +54,8 @@ python3 -m icvsp.demo --from out/sybil
    - *f* freshness `e^(−age/τ)`.
 4. **Merge** reports of the same type within 10 m and the same direction into one hazard.
 5. **Negative evidence**: vehicles whose beacons cross the spot (same direction, detector on)
-   without reporting count against it, weighted by λ = 0.8.
+   without reporting count against it, weighted by λ = 0.8. Two positions more than 3 s apart
+   (`pass_max_gap_s`) do not prove a pass: the route in between is unknown.
 6. **Independence**: identities whose traces stay within 2 m of each other are one source
    (union-find). *Without a certifying authority, Sybil identities can't be prevented, only
    detected and discounted (Douceur 2002).*
@@ -109,6 +110,8 @@ small converter is all that's needed to move to SUMO traffic in weeks 7–9.
 - The honest detector's hit and false-alarm rates are assumptions until the pothole MVP is measured.
 - Negative evidence assumes vehicles broadcast beacons with a "detector on" flag. With packet
   loss, a lost report can look like "saw nothing". This is a real design question for the protocol.
+- Ignoring passes across a position gap also drops honest "nothing here" evidence. In areas with
+  GNSS outages, attackers with a good history can then raise more false warnings.
 - The independence check only catches identities that share a trajectory. A coordinated
   attack by genuinely separate vehicles is not detected.
 - Weights, λ and thresholds are hand-picked. Comparing against Bayesian or Dempster–Shafer
@@ -161,7 +164,7 @@ position spoofing.
    real potholes, against about 0% for B1. Counting advisories lowers this to 4.5%. The balance
    is a design choice worth discussing with mentors.
 5. **Packet loss is the biggest weakness measured.** False alerts stay near 0%, but missed hazards
-   rise to 45% at 30% loss, because a lost report looks like "drove past and saw nothing". This
+   rise to 41% at 30% loss, because a lost report looks like "drove past and saw nothing". This
    confirms the limitation noted above and points to a protocol change (e.g. vehicles re-announce
    what they reported in their beacons).
 6. **GPS noise up to 5 m is handled.** Missed hazards stay at 10.7%. The first run of this
