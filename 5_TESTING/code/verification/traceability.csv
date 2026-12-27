@@ -286,6 +286,17 @@ F-97,Unit,5_TESTING/code/device_logic/test/test_uplink/test_main.cpp,test_other_
 F-98,Unit,5_TESTING/code/device_logic/test/test_uplink/test_main.cpp,test_success_status_without_a_valid_ack_is_retried,(proposed:ECU-delivery)
 F-99,Unit,5_TESTING/code/device_logic/test/test_uplink/test_main.cpp,test_json_reader_rejects_nul_and_bad_utf8_and_reads_long_keys,(proposed:ECU-delivery)
 F-100,Unit,5_TESTING/code/device_logic/test/test_uplink/test_main.cpp,test_ack_with_the_longest_ids_the_backend_allows_counts,(proposed:ECU-delivery)
+F-107,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_five_waiting_reports_survive_a_power_cut_and_arrive_once,(proposed:ECU-delivery)
+F-108,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_order_is_kept_when_slots_are_reused_across_restarts,(proposed:ECU-delivery)
+F-109,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_report_stays_until_the_phone_acknowledges_it,(proposed:ECU-delivery)
+F-110,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_lost_erase_sends_the_same_bytes_again_after_a_restart,(proposed:ECU-delivery)
+F-111,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_expired_reports_are_removed_and_counted,(proposed:ECU-delivery)
+F-112,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_full_store_drops_the_oldest_pothole_first,(proposed:ECU-delivery)
+F-113,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_report_dropped_while_sending_does_not_delete_another_one,(proposed:ECU-delivery)
+F-114,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_failed_flash_write_is_delivered_from_ram_and_tried_again,(proposed:ECU-delivery)
+F-115,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_store_without_flash_works_from_ram,(proposed:ECU-delivery)
+F-116,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_unreadable_records_are_skipped_and_their_slots_used_again,(proposed:ECU-delivery)
+F-117,Unit,5_TESTING/code/device_logic/test/test_report_store/test_main.cpp,test_empty_and_too_long_lines_are_refused_and_the_longest_fits,(proposed:ECU-delivery)
 F-101,Unit,5_TESTING/code/device_logic/test/test_device_identity/test_main.cpp,test_first_boot_creates_and_stores_a_key_later_boots_reuse_it,FR-SEC-03 NFR-SEC-02
 F-102,Unit,5_TESTING/code/device_logic/test/test_device_identity/test_main.cpp,test_two_boards_get_different_keys,FR-SEC-03 NFR-SEC-02
 F-103,Unit,5_TESTING/code/device_logic/test/test_device_identity/test_main.cpp,test_a_corrupt_record_is_refused_not_replaced,FR-SEC-03 NFR-SEC-02

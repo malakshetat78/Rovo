@@ -1,4 +1,4 @@
-# Board logic with no hardware calls: NMEA (GNSS) parser, report queue, uplink, Wi-Fi state, ECU app, device ID.
+# Board logic with no hardware calls: NMEA (GNSS) parser, report queue, report store, uplink, Wi-Fi state, ECU app, device ID.
 idf_component_register(
     SRC_DIRS "."
     INCLUDE_DIRS "."

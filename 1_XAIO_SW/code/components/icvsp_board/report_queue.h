@@ -8,8 +8,7 @@ namespace icvsp {
 // When it is full the oldest report is dropped, like the phone's queue: a fresh hazard matters more
 // than an old one the backend may already reject as stale.
 //
-// RAM only for now: reports are lost on a reboot or power cut. Keeping them across reboots (NVS or a
-// flash partition, as in Malak's BLE branch `feat/ble-durable-nvs-queue`) is the next step.
+// RAM only: used for the Wi-Fi path and the report demo. Reports for the phone are kept in flash (report_store.h).
 class ReportQueue {
 public:
     static constexpr size_t kCapacity = 32;
