@@ -4,7 +4,7 @@ import unittest
 
 from icvsp import tracefile
 from icvsp.config import Config
-from icvsp.consensus import Engine
+from icvsp.consensus import Engine, pass_time
 from icvsp.geo import distance_m, heading_diff, offset
 from icvsp.model import Beacon, SafetyEvent
 from icvsp.sim import BASE_T, SCENARIOS, run
@@ -197,6 +197,17 @@ class PassGaps(unittest.TestCase):
 
     def test_silent_pass_with_continuous_positions_counts(self):
         self.assertEqual(len(self.decide([-1.5, -0.5, 0.5, 1.5]).contra), 3)
+
+    def test_silent_pass_across_a_position_gap_does_not_count(self):
+        decision = self.decide([-5.0, 5.0])
+        self.assertEqual(decision.contra, [])
+        self.assertEqual(decision.state.value, "confirmed")
+
+    def test_gap_limit_is_inclusive_and_configurable(self):
+        spot = event()
+        trace = self.drive("X", [-1.5, 1.5])          # exactly 3 s apart
+        self.assertIsNotNone(pass_time(trace, spot.lat, spot.lon, 90, CFG))
+        self.assertIsNone(pass_time(trace, spot.lat, spot.lon, 90, Config(pass_max_gap_s=2.9)))
 
 
 class TraceFormat(unittest.TestCase):

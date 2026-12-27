@@ -30,6 +30,7 @@ class Config:
     merge_radius_m: float = 10.0         # reports this close (same type, same direction) = one hazard
     heading_tol_deg: float = 45.0
     pass_radius_m: float = 12.0          # lateral distance for "this vehicle drove over the spot"
+    pass_max_gap_s: float = 3.0          # positions further apart in time don't prove a pass (starting value)
     pass_window_s: float = 60.0          # pass-bys this long before the first report still count
     pass_confidence: float = 0.9         # how much a "saw nothing" pass is worth vs a detection
     lam: float = 0.8                     # weight of negative evidence (λ)

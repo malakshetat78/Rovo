@@ -341,9 +341,15 @@ def _centroid(cluster: list[Scored]) -> tuple[float, float]:
 
 
 def pass_time(trace: list[Beacon], lat: float, lon: float, heading: float, cfg: Config) -> float | None:
-    """Time a vehicle drove over a point (same direction, detector on), or None."""
+    """Time a vehicle drove over a point (same direction, detector on), or None.
+
+    The two positions around the point must be at most cfg.pass_max_gap_s apart. Across a longer gap the route
+    is unknown, and a device without GNSS time can't report either, so its silence is not evidence.
+    """
     for a, b in zip(trace, trace[1:]):
         if not (a.detector_on and b.detector_on):
+            continue
+        if b.t - a.t > cfg.pass_max_gap_s:
             continue
         if heading_diff(a.heading_deg, heading) > cfg.heading_tol_deg:
             continue
