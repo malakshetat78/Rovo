@@ -138,18 +138,27 @@ Simulated with the current engine: three trusted cars report a pothole.
 
 | Rule | Detail |
 |---|---|
-| **R1. Warned drivers** (potholes only) | If the backend has ever warned a driver about this pothole, passes by that driver's devices do not count against it. It uses `alert_deliveries` and `user_devices`, so no database change is needed |
+| **R1. Warned drivers** (potholes only) | If the backend has ever warned a driver about this pothole, a silent pass by that driver's devices counts at 25 % and costs no reputation. It uses `alert_deliveries` and `user_devices`, so no database change is needed |
 | **R2. GNSS gap** | Two points more than 3 s apart do not count as a pass. 3 s is a starting value, set by the test |
 
 - **Why "ever warned" and not "warned just before":** the table keeps only the last warning per driver. A later warning
   would erase the earlier one, and an old pass would count again.
+- **Why 25 % and not 0 %:** simulated with 30 cars passing after three trusted reports, one every 5 minutes, all warned
+  by the app, 70 % of warned drivers steering around the hole:
+
+  | Weight of a warned driver's silent pass | Cars warned, real pothole | Cars warned, false report |
+  |---|---|---|
+  | 100 % (before) | 52 % | 10 % |
+  | **25 %** | **98 %** | **34 %** |
+  | 0 % | 100 % | 100 % |
+
 - **Why not ignore all silent passes:** missed potholes fell from 44.6 % to 9.1 %, but wrong warnings rose from 0 % to
   30.6 %. This was simulated, 1,000 runs per setting, assuming that 20 % of cars are attackers with new identities and
   that 30 % of drivers avoid the hole.
-- **Known limits:** a driver who avoids the hole without our warning still counts against it. A repaired pothole can keep
-  its warning for up to about 14 h.
-- **Status:** the direction is agreed. R1 and R2 are **not tested yet**. They must be on the server before ECU beacons
-  are switched on.
+- **Known limits:** a driver who avoids the hole without our warning still counts against it. A false or repaired
+  pothole keeps its warning for longer, because warned drivers count less.
+- **Status:** R1 and R2 have unit tests and simulated results, not road results. Each has its own pull request. They must
+  be on the server before ECU beacons are switched on.
 
 ## 7. Work order
 
@@ -217,4 +226,5 @@ At least one of the reports must be of medium severity or higher.
 | Date | Change |
 |---|---|
 | 2026-11-29 | First version |
+| 2026-12-27 | R1 changed after simulation: a warned driver's silent pass counts at 25 %, not 0 % |
 | 2026-12-27 | Later-phase items removed. Status and proof added for each part. Rules added for bad messages, a full phone store, stalled sending and warned drivers |
