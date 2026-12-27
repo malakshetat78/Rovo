@@ -170,6 +170,35 @@ class TrustMath(unittest.TestCase):
         self.assertEqual(sorted(d.type for d in eng.decide(BASE_T + 1).decisions), ["pothole", "speed_bump"])
 
 
+class PassGaps(unittest.TestCase):
+    """A silent pass counts against a hazard only when the positions show the vehicle drove over the spot."""
+    SPEED = 16.7
+
+    def drive(self, vid: str, times: list[float]) -> list[Beacon]:
+        """Eastbound positions of a car that crosses the spot of event() 60 s after the report."""
+        spot = event()
+        return [Beacon(vid, spot.t + 60 + dt, *offset(spot.lat, spot.lon, 0, dt * self.SPEED), self.SPEED, 90)
+                for dt in times]
+
+    def decide(self, times: list[float]):
+        """Three trusted cars report a pothole, then three trusted cars pass it without reporting."""
+        eng = Engine(CFG)
+        for k, vid in enumerate("ABC"):
+            eng.rep.seed(vid, 20, 2)
+            ev = event(event_id=f"e{k}", source=vid, t=BASE_T + k)
+            eng.ingest_event(ev)
+            eng.ingest_beacon(beacon_at(ev))
+        for vid in "XYZ":
+            eng.rep.seed(vid, 20, 2)
+            for b in self.drive(vid, times):
+                eng.ingest_beacon(b)
+        (decision,) = eng.decide(BASE_T + 120).decisions
+        return decision
+
+    def test_silent_pass_with_continuous_positions_counts(self):
+        self.assertEqual(len(self.decide([-1.5, -0.5, 0.5, 1.5]).contra), 3)
+
+
 class TraceFormat(unittest.TestCase):
     def test_export_and_reload_gives_the_same_decision(self):
         out = run(SCENARIOS["duplicates"])
