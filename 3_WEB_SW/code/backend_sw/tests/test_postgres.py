@@ -96,6 +96,10 @@ class PgEvaluation(PgTest, test_backend.Evaluation):
     pass
 
 
+class PgWarnedDrivers(PgTest, test_backend.WarnedDrivers):
+    pass
+
+
 class PgAhead(PgTest, test_backend.Ahead):
     pass
 

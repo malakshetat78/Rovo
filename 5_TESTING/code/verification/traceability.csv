@@ -262,6 +262,10 @@ B-109,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,Ahead.test_haza
 B-110,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,Ahead.test_route_passing_the_spot_again_later_still_alerts,FR-16
 B-111,Unit,3_WEB_SW/code/backend_sw/tests/test_backend.py,OldDatabaseFile.test_file_from_before_this_schema_stops_with_a_clear_message,NFR-SEC-06
 B-112,Unit,3_WEB_SW/code/backend_sw/tests/test_backend.py,Tokens.test_key_server_certificates_do_not_depend_on_the_python_install,FR-SEC-01
+B-113,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,WarnedDrivers.test_silent_passes_of_warned_drivers_do_not_remove_a_pothole,FR-10
+B-114,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,WarnedDrivers.test_warned_drivers_lose_no_reputation_for_a_silent_pass,FR-08
+B-115,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,WarnedDrivers.test_silent_passes_of_drivers_who_were_not_warned_count_fully,FR-10
+B-116,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,WarnedDrivers.test_warning_about_a_speed_bump_changes_nothing,FR-10
 T-53,Unit,3_WEB_SW/code/engine/tests/test_components.py,ReplayIds.test_same_event_id_from_two_devices_is_not_a_duplicate,FR-SEC-10 FR-11
 T-54,Unit,3_WEB_SW/code/engine/tests/test_components.py,ReplayIds.test_same_event_id_from_one_device_is_a_duplicate,FR-06 FR-SEC-10
 T-55,Unit,3_WEB_SW/code/engine/tests/test_components.py,PassGaps.test_silent_pass_with_continuous_positions_counts,FR-10

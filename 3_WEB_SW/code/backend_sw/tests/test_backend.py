@@ -62,9 +62,10 @@ class Case(Base):
         self.register(device_id, c.public_hex, vetted=vetted)
         return c
 
-    def owned_car(self, headers: dict, device_id: str) -> Car:
+    def owned_car(self, headers: dict, device_id: str, vetted: bool = False) -> Car:
         c = Car(device_id)
-        r = self.client.post("/devices", json={"device_id": device_id, "public_key": c.public_hex}, headers=ADMIN)
+        r = self.client.post("/devices", json={"device_id": device_id, "public_key": c.public_hex, "vetted": vetted},
+                             headers=ADMIN)
         claim = {"device_id": device_id, "pairing_code": r.json()["pairing_code"]}
         self.assertEqual(self.client.post("/me/devices", json=claim, headers=headers).status_code, 201)
         return c
@@ -75,14 +76,14 @@ class Case(Base):
                                "lon": at(0, -110 + 11 * k)[1], "speed_mps": 11.0, "heading_deg": 90.0}
                               for k in range(seconds)])
 
-    def hazard(self, cars: tuple[str, ...] = ("car-a", "car-b")) -> None:
-        """Trusted cars report one pothole and the evaluator runs: a warning-level hazard exists afterwards."""
+    def hazard(self, cars: tuple[str, ...] = ("car-a", "car-b"), type_: str = "pothole") -> None:
+        """Trusted cars report one hazard and the evaluator runs: a warning-level hazard exists afterwards."""
         self.cars = {}
         for i, name in enumerate(cars):
             c = self.cars[name] = self.car(name)
             t = T0 + 30 * i
             self.drive(name, t - 10)
-            self.assertEqual(self.post(c.report(t, LAT, LON)).status_code, 201)
+            self.assertEqual(self.post(c.report(t, LAT, LON, type_)).status_code, 201)
         self.clock.t = T0 + 30 * len(cars)
         self.svc.evaluate(self.clock.t)
 
@@ -386,6 +387,49 @@ class Evaluation(Case):
         self.assertTrue(hz["reasons"])
         self.assertTrue(self.store.hazard(hz["hazard_id"])["last_run_id"])
         self.assertEqual(len(self.svc.config_hash), 16)
+
+
+class WarnedDrivers(Case):
+    """A driver warned about a pothole steers around it, so silence says little about the pothole."""
+    REPORTERS = ("car-a", "car-b", "car-c")
+
+    def pass_silently(self, warned: bool) -> dict:
+        """Three trusted drivers pass the hazard without reporting it. Returns the hazard and its stored passes."""
+        for i, name in enumerate(("car-x", "car-y", "car-z")):
+            driver = self.new_user()
+            self.owned_car(driver, name, vetted=True)
+            if warned:
+                lat, lon = at(0, -300)
+                r = self.client.post("/hazards/ahead", json={"lat": lat, "lon": lon, "heading_deg": 90.0}, headers=driver)
+                self.assertTrue(r.json()["hazards"][0]["alert"])
+            self.drive(name, self.clock.t + 20 * i)
+        self.clock.t += 120
+        self.svc.evaluate(self.clock.t)
+        (h,) = self.store.active_hazards()
+        return {**h, "passes": self.store.hazard_evidence(h["hazard_id"])["passes"]}
+
+    def test_silent_passes_of_warned_drivers_do_not_remove_a_pothole(self):
+        self.hazard(self.REPORTERS)
+        h = self.pass_silently(warned=True)
+        self.assertEqual((h["state"], len(h["passes"])), ("confirmed", 3))
+
+    def test_warned_drivers_lose_no_reputation_for_a_silent_pass(self):
+        self.hazard(self.REPORTERS)
+        self.assertEqual(self.pass_silently(warned=True)["state"], "confirmed")
+        settled = " ".join(self.svc.settle(self.clock.t))
+        self.assertIn("car-a", settled)
+        self.assertNotIn("missed confirmed", settled)
+
+    def test_silent_passes_of_drivers_who_were_not_warned_count_fully(self):
+        self.hazard(self.REPORTERS)
+        h = self.pass_silently(warned=False)
+        self.assertEqual(len(h["passes"]), 3)
+        self.assertNotEqual(h["state"], "confirmed")
+
+    def test_warning_about_a_speed_bump_changes_nothing(self):
+        """A speed bump spans the road, so a warned driver cannot steer around it."""
+        self.hazard(self.REPORTERS, type_="speed_bump")
+        self.assertNotEqual(self.pass_silently(warned=True)["state"], "confirmed")
 
 
 class Ahead(Case):

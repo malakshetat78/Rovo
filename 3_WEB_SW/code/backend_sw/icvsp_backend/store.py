@@ -355,6 +355,15 @@ class Store:
                           ON CONFLICT (user_id, hazard_id) DO UPDATE SET last_alerted_at = excluded.last_alerted_at
                           WHERE last_alerted_at <= ?""", (user_id, hazard_id, now, now - cooldown_s)).rowcount == 1
 
+    def warned_devices(self) -> dict[str, set[str]]:
+        """Hazard -> devices linked to a user who was ever alerted about it."""
+        out: dict[str, set[str]] = {}
+        for r in self._x("SELECT a.hazard_id, u.device_id FROM alert_deliveries a "
+                         "JOIN user_devices u ON u.user_id = a.user_id JOIN hazards h ON h.hazard_id = a.hazard_id "
+                         "WHERE h.state <> 'expired'"):
+            out.setdefault(r["hazard_id"], set()).add(r["device_id"])
+        return out
+
     # retention
     def purge(self, beacons_before: float, keep_near: dict[str, float], near_deg: float, lead_s: float,
               reports_before: float, rejections_before: float, hazards_before: float) -> None:

@@ -312,6 +312,14 @@ class PgStore:
                           where a.last_alerted_at <= to_timestamp(%s)""",
                        (user_id, hazard_id, now, now - cooldown_s)).rowcount == 1
 
+    def warned_devices(self) -> dict[str, set[str]]:
+        out: dict[str, set[str]] = {}
+        for r in self._x("""select a.hazard_id::text as hazard_id, u.device_id from public.alert_deliveries a
+                            join public.user_devices u using (user_id)
+                            join public.hazards h using (hazard_id) where h.state <> 'expired'""").fetchall():
+            out.setdefault(r["hazard_id"], set()).add(r["device_id"])
+        return out
+
     # retention
     def purge(self, beacons_before: float, keep_near: dict[str, float], near_deg: float, lead_s: float,
               reports_before: float, rejections_before: float, hazards_before: float) -> None:
