@@ -24,7 +24,7 @@ Parts 1 to 5 each have a `code` folder and a `doc` folder.
 | ECU firmware, one part at a time | Camera (T-012), IMU (T-010), GNSS (T-014) and BLE to the phone app (T-016) each tested on the physical board ([test cases](5_TESTING/doc/README.md)); open items (for example the gyro limit, GNSS removal restart) are listed in each test file. The `report` firmware was tested on the ESP32-S3 emulator against the live backend |
 | ECU firmware, all parts together (production build) | Builds with 0 warnings; **not yet run on the board** (TC-ECU-01 to 10) |
 | Device logic (IMU detector, camera and IMU fusion, signing, replay window, report queue, NMEA parser) | 110 laptop tests on the firmware's own code; detector thresholds still to be tuned on real drives |
-| Trust and consensus engine | Prototype, 54 tests, evaluated in simulation (results below) |
+| Trust and consensus engine | Prototype, 61 tests, evaluated in simulation (results below) |
 | Backend | Deployed on AWS Lambda with the team Supabase database: device registry, signed-report checks, replay defence, hazards ahead, sign-in and roles, reputation, operator dashboard |
 | Camera detector, Pro unit (YOLO11n) | Best model v3c (fine-tuned on Egyptian day and night video): public test mAP50 0.846. Later runs v4 and v5 did not beat it |
 | Camera detector, ESP32-S3 (ESPDet-Pico) | 8-bit model, 486 KB, speed-bump mAP50 0.72 in simulation; not yet run on the chip |
@@ -53,7 +53,7 @@ assumptions: 85 % hit rate, 5 % false alarms. Weights and thresholds are not tun
 | 30 %, trusted "insider" identities | 49.2 % | 41.6 % | **15.2 %** (target 5 % or less) | 76.5 % |
 
 The engine misses its target against insiders with a good history, which is the open research problem, and packet loss
-raises missed hazards (8 % with no loss, 45.5 % at 30 % loss). These are simulated results, not real traffic. Details: [engine results](3_WEB_SW/code/engine/results/summary.md).
+raises missed hazards (8 % with no loss, 41.4 % at 30 % loss). These are simulated results, not real traffic. Details: [engine results](3_WEB_SW/code/engine/results/summary.md).
 
 ## Detector
 

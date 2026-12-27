@@ -262,8 +262,20 @@ B-109,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,Ahead.test_haza
 B-110,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,Ahead.test_route_passing_the_spot_again_later_still_alerts,FR-16
 B-111,Unit,3_WEB_SW/code/backend_sw/tests/test_backend.py,OldDatabaseFile.test_file_from_before_this_schema_stops_with_a_clear_message,NFR-SEC-06
 B-112,Unit,3_WEB_SW/code/backend_sw/tests/test_backend.py,Tokens.test_key_server_certificates_do_not_depend_on_the_python_install,FR-SEC-01
+B-113,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,WarnedDrivers.test_silent_passes_of_warned_drivers_do_not_remove_a_pothole,FR-10
+B-114,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,WarnedDrivers.test_warned_drivers_lose_no_reputation_for_a_silent_pass,FR-08
+B-115,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,WarnedDrivers.test_silent_passes_of_drivers_who_were_not_warned_count_fully,FR-10
+B-116,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,WarnedDrivers.test_warning_about_a_speed_bump_changes_nothing,FR-10
+B-129,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,WarnedDrivers.test_warning_after_a_silent_pass_does_not_weaken_that_pass,FR-10
 T-53,Unit,3_WEB_SW/code/engine/tests/test_components.py,ReplayIds.test_same_event_id_from_two_devices_is_not_a_duplicate,FR-SEC-10 FR-11
 T-54,Unit,3_WEB_SW/code/engine/tests/test_components.py,ReplayIds.test_same_event_id_from_one_device_is_a_duplicate,FR-06 FR-SEC-10
+T-55,Unit,3_WEB_SW/code/engine/tests/test_components.py,PassGaps.test_silent_pass_with_continuous_positions_counts,FR-10
+T-56,Unit,3_WEB_SW/code/engine/tests/test_components.py,PassGaps.test_silent_pass_across_a_position_gap_does_not_count,FR-10
+T-57,Unit,3_WEB_SW/code/engine/tests/test_components.py,PassGaps.test_gap_limit_is_inclusive_and_configurable,FR-10
+T-58,Unit,3_WEB_SW/code/engine/tests/test_components.py,WarnedVehicles.test_warned_driver_counts_less_against_a_pothole,FR-10
+T-59,Unit,3_WEB_SW/code/engine/tests/test_components.py,WarnedVehicles.test_warned_driver_counts_fully_against_a_speed_bump,FR-10
+T-60,Unit,3_WEB_SW/code/engine/tests/test_components.py,WarnedVehicles.test_many_warned_drivers_still_remove_a_pothole_nobody_else_reports,FR-10 FR-12
+T-61,Unit,3_WEB_SW/code/engine/tests/test_components.py,WarnedVehicles.test_warned_driver_loses_no_reputation,FR-08
 F-91,Unit,5_TESTING/code/device_logic/test/test_event_builder/test_main.cpp,test_time_after_year_9999_is_refused_not_cut_off,FR-02 FR-25
 F-92,Integration,5_TESTING/code/device_logic/test/test_ecu_app/test_main.cpp,test_app_loop_never_touches_the_network,(proposed:ECU-delivery)
 F-93,Unit,5_TESTING/code/device_logic/test/test_uplink/test_main.cpp,test_retry_delay_counts_from_the_end_of_a_slow_attempt,(proposed:ECU-delivery)

@@ -5,6 +5,7 @@ Steps inside Engine.decide():
   2. trust weight for every surviving event
   3. merge reports of the same hazard (type, place, direction)
   4. find negative evidence: vehicles that drove over the spot, detector on, and said nothing
+     (drivers warned about a pothole count less: they may have steered around it)
   5. independence check: identities that move as one are counted once (Sybil defence)
   6. net evidence → hazard state, with a written reason for every step
 """
@@ -35,6 +36,7 @@ class Evidence:
     trust: Trust
     event_id: str | None = None
     group: int | None = None  # independence group index; members of a group count once
+    warned: bool = False      # contra only: this vehicle's driver was warned about the hazard
 
     @property
     def weight(self) -> float:
@@ -92,6 +94,8 @@ class Engine:
         self.traces: dict[str, list[Beacon]] = defaultdict(list)
         self.inbox: list[SafetyEvent] = []
         self.malformed: list[Rejected] = []
+        # (source, event_id) of a report -> vehicles whose driver was warned about the hazard it supports
+        self.warned: dict[tuple[str, str], set[str]] = {}
 
     # ---------- input ----------
     def ingest_beacon(self, b: Beacon) -> None:
@@ -188,6 +192,9 @@ class Engine:
                            if e.type == head.type and e.gps_valid
                            and distance_m(lat, lon, e.lat, e.lon) <= 3 * cfg.merge_radius_m + e.acc_m
                            and heading_diff(e.heading_deg, heading) <= cfg.heading_tol_deg}
+        warned: set[str] = set()
+        if head.type in cfg.avoidable_types:
+            warned.update(*(self.warned.get((s.event.source, s.event.event_id), ()) for s in cluster))
         contra: list[Evidence] = []
         for vid, trace in self.traces.items():
             if vid in best or vid in reported_nearby:
@@ -196,8 +203,14 @@ class Engine:
             if t_pass is None or t_pass < first_seen - cfg.pass_window_s:
                 continue
             g, _ = trace_consistency(trace, cfg)
-            contra.append(Evidence(vid, "contra", Trust(c=cfg.pass_confidence, g=g, h=self.rep.score(vid),
-                                                        f=freshness(now - t_pass, head.type, cfg))))
+            c = cfg.pass_confidence * (cfg.warned_pass_factor if vid in warned else 1.0)
+            contra.append(Evidence(vid, "contra", Trust(c=c, g=g, h=self.rep.score(vid),
+                                                        f=freshness(now - t_pass, head.type, cfg)), warned=vid in warned))
+
+        n_warned = sum(e.warned for e in contra)
+        if n_warned:
+            reasons.append(f"{n_warned} vehicle(s) that reported nothing had a warned driver, who may have steered "
+                           f"around it: counted at {cfg.warned_pass_factor:.0%}")
 
         # independence: identities whose traces move as one are one source
         groups = self._independence_groups(support) + self._independence_groups(contra)
@@ -327,6 +340,8 @@ class Engine:
                 for e in d.support:
                     log(e.source, True, 1.0, f"report on {d.hazard_id} confirmed")
                 for e in d.contra:
+                    if e.warned:        # steering around it after our warning is not a missed detection
+                        continue
                     log(e.source, False, 0.5, f"missed confirmed {d.hazard_id}")
             elif d.state == HazardState.SUPPRESSED and (contra_groups >= 2 or d.sybil_suspected):
                 for e in d.support:
@@ -341,9 +356,15 @@ def _centroid(cluster: list[Scored]) -> tuple[float, float]:
 
 
 def pass_time(trace: list[Beacon], lat: float, lon: float, heading: float, cfg: Config) -> float | None:
-    """Time a vehicle drove over a point (same direction, detector on), or None."""
+    """Time a vehicle drove over a point (same direction, detector on), or None.
+
+    The two positions around the point must be at most cfg.pass_max_gap_s apart. Across a longer gap the route
+    is unknown, and a device without GNSS time can't report either, so its silence is not evidence.
+    """
     for a, b in zip(trace, trace[1:]):
         if not (a.detector_on and b.detector_on):
+            continue
+        if b.t - a.t > cfg.pass_max_gap_s:
             continue
         if heading_diff(a.heading_deg, heading) > cfg.heading_tol_deg:
             continue

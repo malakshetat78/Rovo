@@ -4,7 +4,7 @@ import unittest
 
 from icvsp import tracefile
 from icvsp.config import Config
-from icvsp.consensus import Engine
+from icvsp.consensus import Engine, pass_time
 from icvsp.geo import distance_m, heading_diff, offset
 from icvsp.model import Beacon, SafetyEvent
 from icvsp.sim import BASE_T, SCENARIOS, run
@@ -168,6 +168,90 @@ class TrustMath(unittest.TestCase):
         eng.ingest_event(event(event_id="p", source="A"))
         eng.ingest_event(event(event_id="b", source="B", type="speed_bump"))
         self.assertEqual(sorted(d.type for d in eng.decide(BASE_T + 1).decisions), ["pothole", "speed_bump"])
+
+
+class PassGaps(unittest.TestCase):
+    """A silent pass counts against a hazard only when the positions show the vehicle drove over the spot."""
+    SPEED = 16.7
+
+    def drive(self, vid: str, times: list[float]) -> list[Beacon]:
+        """Eastbound positions of a car that crosses the spot of event() 60 s after the report."""
+        spot = event()
+        return [Beacon(vid, spot.t + 60 + dt, *offset(spot.lat, spot.lon, 0, dt * self.SPEED), self.SPEED, 90)
+                for dt in times]
+
+    def decide(self, times: list[float]):
+        """Three trusted cars report a pothole, then three trusted cars pass it without reporting."""
+        eng = Engine(CFG)
+        for k, vid in enumerate("ABC"):
+            eng.rep.seed(vid, 20, 2)
+            ev = event(event_id=f"e{k}", source=vid, t=BASE_T + k)
+            eng.ingest_event(ev)
+            eng.ingest_beacon(beacon_at(ev))
+        for vid in "XYZ":
+            eng.rep.seed(vid, 20, 2)
+            for b in self.drive(vid, times):
+                eng.ingest_beacon(b)
+        (decision,) = eng.decide(BASE_T + 120).decisions
+        return decision
+
+    def test_silent_pass_with_continuous_positions_counts(self):
+        self.assertEqual(len(self.decide([-1.5, -0.5, 0.5, 1.5]).contra), 3)
+
+    def test_silent_pass_across_a_position_gap_does_not_count(self):
+        decision = self.decide([-5.0, 5.0])
+        self.assertEqual(decision.contra, [])
+        self.assertEqual(decision.state.value, "confirmed")
+
+    def test_gap_limit_is_inclusive_and_configurable(self):
+        spot = event()
+        trace = self.drive("X", [-1.5, 1.5])          # exactly 3 s apart
+        self.assertIsNotNone(pass_time(trace, spot.lat, spot.lon, 90, CFG))
+        self.assertIsNone(pass_time(trace, spot.lat, spot.lon, 90, Config(pass_max_gap_s=2.9)))
+
+
+class WarnedVehicles(unittest.TestCase):
+    """Two trusted cars report a hazard, then others pass it without reporting. Their drivers were warned about it."""
+
+    def engine(self, type_: str = "pothole", passes: int = 1, warned_report: tuple[str, str] = ("A", "a")) -> Engine:
+        eng = Engine(CFG)
+        for vid in "AB":
+            eng.rep.seed(vid, 20, 2)
+            ev = event(event_id=vid.lower(), source=vid, type=type_)
+            eng.ingest_event(ev)
+            eng.ingest_beacon(beacon_at(ev))
+        for n in range(passes):
+            eng.rep.seed(f"X{n}", 20, 2)
+            for k in range(-2, 3):
+                lat, lon = offset(30.0444, 31.2357, 0, 16.7 * (k + 0.5))
+                eng.ingest_beacon(Beacon(f"X{n}", BASE_T + 60 * (n + 1) + k, lat, lon, 16.7, 90))
+        eng.warned[warned_report] = {f"X{n}" for n in range(passes)}
+        return eng
+
+    def decide(self, *args, **kw):
+        (decision,) = self.engine(*args, **kw).decide(BASE_T + 1200).decisions
+        return decision
+
+    def test_warned_driver_counts_less_against_a_pothole(self):
+        warned, other = self.decide(), self.decide(warned_report=("A", "about-another-hazard"))
+        self.assertAlmostEqual(warned.contra[0].weight, CFG.warned_pass_factor * other.contra[0].weight)
+        self.assertTrue(any("had a warned driver" in r for r in warned.reasons))
+        self.assertFalse(any("had a warned driver" in r for r in other.reasons))
+
+    def test_warned_driver_counts_fully_against_a_speed_bump(self):
+        """A speed bump spans the road, so a warned driver cannot steer around it."""
+        self.assertAlmostEqual(self.decide("speed_bump").contra[0].trust.c, CFG.pass_confidence)
+
+    def test_many_warned_drivers_still_remove_a_pothole_nobody_else_reports(self):
+        """Otherwise a false or repaired pothole would keep its warning until it expires."""
+        self.assertIn(self.decide(passes=2).state.value, ("corroborated", "confirmed"))
+        self.assertEqual(self.decide(passes=12).state.value, "suppressed")
+
+    def test_warned_driver_loses_no_reputation(self):
+        eng = self.engine()
+        before = eng.rep.score("X0")
+        eng.settle(eng.decide(BASE_T + 1200))
+        self.assertEqual(eng.rep.score("X0"), before)
 
 
 class TraceFormat(unittest.TestCase):
