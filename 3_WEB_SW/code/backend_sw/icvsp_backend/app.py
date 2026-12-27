@@ -261,6 +261,13 @@ def create_app(store=None, clock: Callable[[], float] = time.time, admin_token: 
             raise HTTPException(404, "unknown report")
         return svc.report_view(r)
 
+    @app.post("/beacons/device", status_code=201)
+    async def device_beacons(request: Request):
+        """Body: one signed beacon batch exactly as the device sent it over BLE. Like a report it needs no user token:
+        the signature proves which device was there. A 201 means durably stored."""
+        raw = await read_limited(request, MAX_LINE)
+        return await run_in_threadpool(svc.submit_beacons, raw, clock())
+
     @app.post("/beacons")
     def beacons(items: list[BeaconIn] = Depends(_limit_beacons), user: User | None = Depends(current_user)):
         """Positions of the user's own devices only: another vehicle's fake trace would be evidence against a hazard."""

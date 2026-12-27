@@ -201,6 +201,24 @@ class PgStore:
                    join public.devices d on d.device_id = v.id
                    on conflict do nothing""", columns)
 
+    def has_beacons(self, vehicle_id: str, rows: list[tuple]) -> bool:
+        """Compared inside the database: Supabase rounds the doubles it returns to 15 digits."""
+        columns = [list(c) for c in zip(*rows)][1:]
+        return self._x("""select count(*) as n
+                          from unnest(%s::float8[], %s::float8[], %s::float8[], %s::float8[], %s::float8[], %s::int[])
+                               as v(t, lat, lon, speed, heading, det)
+                          join public.beacons b on b.vehicle_id = %s and b.t = to_timestamp(v.t) and b.lat = v.lat
+                               and b.lon = v.lon and b.speed_mps = v.speed and b.heading_deg = v.heading
+                               and b.detector_on = v.det::boolean""",
+                       (*columns, vehicle_id)).fetchone()["n"] == len(rows)
+
+    def replace_beacons(self, vehicle_id: str, rows: list[tuple]) -> None:
+        with self.transaction():
+            self._x("""delete from public.beacons where vehicle_id = %s
+                       and t in (select to_timestamp(x) from unnest(%s::float8[]) as x)""",
+                    (vehicle_id, [r[1] for r in rows]))
+            self.add_beacons(rows)
+
     def beacons_since(self, t: float) -> list[dict]:
         return self._x(f"select {BEACON_COLUMNS} from public.beacons where t >= to_timestamp(%s) order by t",
                        (t,)).fetchall()

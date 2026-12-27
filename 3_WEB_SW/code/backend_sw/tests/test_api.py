@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[4]   # repository root
 GOLDEN = (ROOT / "5_TESTING/code/verification/golden/device_reports_v2.jsonl").read_text().splitlines()
 DEMO_KEY = json.loads(GOLDEN[0])["public_key"]
 T0 = 1790000000.0                  # 2026-09-21, the time of the golden reports
+T0_MS = int(T0 * 1000)
 ADMIN = {"X-Admin-Token": "test-admin"}
 
 
@@ -45,6 +46,19 @@ class Car:
               "model": "imu-v0"}
         ev.update(overrides)
         return self.sign(ev, int(t * 1000))
+
+    def beacons(self, points: list[list], batch_seq: int = 1, msg_id: str | None = None,
+                domain: bytes = b"ICVSP-beacon-v1", **overrides) -> bytes:
+        """A signed beacon batch. A point is [utc_ms, lat, lon, speed_mps, heading_deg, detector_on]."""
+        batch = {"schema_version": 1, "device_id": self.id, "boot_id": self.boot, "batch_seq": batch_seq,
+                 "points": points, **overrides}
+        payload = json.dumps(batch, separators=(",", ":"))
+        msg_id = msg_id or f"{self.id}-{self.boot}-b{batch_seq}"
+        utc_ms = points[-1][0] if points and isinstance(points[-1][0], int) else T0_MS
+        msg = domain + b"\0" + self.id.encode() + b"\0" + msg_id.encode() + b"\0" + struct.pack(">q", utc_ms)
+        sig = self.key.sign(msg + payload.encode()).hex()
+        return (f'{{"beacons":{payload},"sender":"{self.id}","msg_id":"{msg_id}","utc_ms":{utc_ms},'
+                f'"signature":"{sig}"}}').encode()
 
     def sign(self, ev: dict, utc_ms: int) -> bytes:
         payload = json.dumps(ev, separators=(",", ":"))

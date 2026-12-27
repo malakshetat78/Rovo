@@ -22,6 +22,7 @@ uvicorn --factory icvsp_backend.app:create_app
 |---|---|---|
 | `POST /reports` | device signature | Body: the signed report line **exactly as the device sent it**. Checks, in order: size and format → device registered and active → signature with the *registered* key → schema v2 → envelope matches event → already stored? → time window → stored together with the device's counter state. A 201 means durably stored, not that the hazard is real |
 | `GET /reports?device_id=`, `GET /reports/{device_id}/{event_id}` | owner, admin | Stored reports with their evaluation result and hazard |
+| `POST /beacons/device` | device signature | Body: one signed beacon batch **exactly as the device sent it**. Same checks as a report, with its own signing domain `ICVSP-beacon-v1`. A signed position replaces an unsigned one for the same moment |
 | `POST /beacons` | owner, admin | 1 Hz positions from the phone (`vehicle_id` = device ID): needed for plausibility and "drove past and saw nothing". Kept 2 hours |
 | `POST /hazards/ahead` | signed in | The driving view. Body: position, `heading_deg`, `speed_mps`, optional `route`. Hazards ahead on this road, the distance, and `alert: true` once per hazard on entering the alert range. The position is not stored |
 | `GET /hazards?lat=&lon=&heading_deg=&radius_m=` | signed in | Hazards nearby: `advisory` (unconfirmed) or `warning` (corroborated / confirmed), with the engine's reasons |

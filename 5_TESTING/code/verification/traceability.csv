@@ -280,3 +280,15 @@ F-103,Unit,5_TESTING/code/device_logic/test/test_device_identity/test_main.cpp,t
 F-104,Unit,5_TESTING/code/device_logic/test/test_device_identity/test_main.cpp,test_a_broken_random_source_never_becomes_a_key,FR-SEC-03 NFR-SEC-02
 F-105,Unit,5_TESTING/code/device_logic/test/test_device_identity/test_main.cpp,test_a_key_that_cannot_be_stored_is_not_used,FR-SEC-03 NFR-SEC-02
 F-106,Unit,5_TESTING/code/device_logic/test/test_device_identity/test_main.cpp,test_device_id_comes_from_the_mac_address,FR-SEC-03 NFR-SEC-02
+B-117,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_signed_batch_is_stored_without_a_sign_in,FR-03 FR-SEC-07
+B-118,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_repeated_batch_is_a_duplicate_and_stores_nothing_twice,FR-06 FR-SEC-10
+B-119,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_changed_batch_is_refused_and_logged,FR-SEC-07 FR-SEC-21
+B-120,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_unknown_and_revoked_devices_are_refused,FR-SEC-07 FR-SEC-12
+B-121,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_report_and_beacon_signatures_are_not_interchangeable,FR-SEC-07
+B-122,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_too_old_and_future_batches_are_refused,FR-SEC-10
+B-123,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_batch_delivered_a_day_late_is_stored,FR-03 FR-SEC-10
+B-124,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_bad_batches_are_refused_by_the_schema,FR-SEC-13
+B-125,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_envelope_and_batch_must_agree,FR-SEC-13
+B-126,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_signed_position_replaces_an_unsigned_one_for_the_same_moment,FR-03
+B-127,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_silent_pass_counts_only_while_the_detector_is_on,FR-10
+B-128,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_database_outage_asks_the_phone_to_retry,FR-03

@@ -20,7 +20,7 @@ from icvsp_backend.auth import AuthUnavailable, InvalidToken, SupabaseVerifier
 from icvsp_backend.store import Store
 from icvsp_backend.store_errors import StoreUnavailable
 
-from tests.test_api import ADMIN, GOLDEN, T0, Base, Car
+from tests.test_api import ADMIN, GOLDEN, T0, T0_MS, Base, Car
 
 LAT, LON = 30.0444, 31.2357
 HOUR, DAY = 3600, 24 * 3600
@@ -673,6 +673,112 @@ class Tokens(unittest.TestCase):
         context = SupabaseVerifier(self.URL).jwks.ssl_context
         self.assertTrue(context.get_ca_certs())
         self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+
+
+class DeviceBeacons(Case):
+    """Positions signed by the device: POST /beacons/device."""
+
+    def send(self, line: bytes):
+        return self.client.post("/beacons/device", content=line)
+
+    def points(self, start_s: int = 0, n: int = 10, east_m: float = -50.0, on: bool = True) -> list[list]:
+        """1 Hz positions of a car driving east at 11 m/s, starting `start_s` after T0."""
+        return [[T0_MS + 1000 * (start_s + k), *at(0, east_m + 11 * k), 11.0, 90.0, on] for k in range(n)]
+
+    def stored(self) -> list[tuple]:
+        return [(b["vehicle_id"], b["t"], bool(b["detector_on"])) for b in self.store.beacons_since(0)]
+
+    def assertRefused(self, r, status: int, code: str):
+        self.assertEqual((r.status_code, r.json().get("code"), r.json().get("retryable")), (status, code, False), r.text)
+
+    def test_signed_batch_is_stored_without_a_sign_in(self):
+        c = self.car("car-a")
+        r = self.send(c.beacons(self.points(on=False)))
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertEqual(r.json(), {"status": "accepted", "ack": "stored", "msg_id": "car-a-1-b1",
+                                    "device_id": "car-a", "points": 10})
+        self.assertEqual(self.stored(), [("car-a", T0 + k, False) for k in range(10)])
+
+    def test_repeated_batch_is_a_duplicate_and_stores_nothing_twice(self):
+        line = self.car("car-a").beacons(self.points())
+        self.assertEqual(self.send(line).json()["status"], "accepted")
+        again = self.send(line + b"\n")
+        self.assertEqual((again.status_code, again.json()["status"]), (201, "duplicate"))
+        self.assertEqual(len(self.stored()), 10)
+
+    def test_changed_batch_is_refused_and_logged(self):
+        line = self.car("car-a").beacons(self.points())
+        self.assertRefused(self.send(line.replace(b"true", b"false", 1)), 401, "bad_signature")
+        self.assertEqual(self.stored(), [])
+        (row,) = self.store.rejections()
+        self.assertEqual((row["device_id"], row["code"]), ("car-a", "bad_signature"))
+
+    def test_unknown_and_revoked_devices_are_refused(self):
+        self.assertRefused(self.send(Car("ghost").beacons(self.points())), 403, "unknown_device")
+        c = self.car("car-a")
+        self.store.set_status("car-a", "REVOKED")
+        self.assertRefused(self.send(c.beacons(self.points())), 403, "device_revoked")
+
+    def test_report_and_beacon_signatures_are_not_interchangeable(self):
+        c = self.car("car-a")
+        self.assertRefused(self.send(c.beacons(self.points(), domain=b"ICVSP-v1")), 401, "bad_signature")
+        self.assertRefused(self.send(c.report(T0, LAT, LON)), 400, "malformed")
+        self.assertRefused(self.post(c.beacons(self.points())), 400, "malformed")
+
+    def test_too_old_and_future_batches_are_refused(self):
+        c = self.car("car-a")
+        self.assertRefused(self.send(c.beacons(self.points(-15 * DAY))), 422, "stale")
+        self.assertRefused(self.send(c.beacons(self.points(HOUR), 2)), 422, "future")
+        far = [[2**63 - 1, LAT, LON, 11.0, 90.0, True]]
+        self.assertRefused(self.send(c.beacons(far, 3)), 422, "future")
+
+    def test_batch_delivered_a_day_late_is_stored(self):
+        """The phone had no internet: the positions still belong to a report that is still counted."""
+        self.assertEqual(self.send(self.car("car-a").beacons(self.points(-DAY))).json()["status"], "accepted")
+
+    def test_bad_batches_are_refused_by_the_schema(self):
+        c, good = self.car("car-a"), self.points(n=2)
+
+        def second(i, value):
+            return [good[0], [*good[1][:i], value, *good[1][i + 1:]]]
+
+        bad = [[], self.points(n=11), [good[1], good[0]], [good[0], good[0]], [good[0], good[1][:5]],
+               second(0, 1.5), second(1, 91.0), second(1, float("nan")), second(2, 10**400), second(3, -1),
+               second(4, 360), second(5, 1)]
+        for points in bad:
+            self.assertRefused(self.send(c.beacons(points)), 422, "schema")
+        for field, value in (("schema_version", 2), ("boot_id", -1), ("batch_seq", True), ("boot_id", 2**70)):
+            self.assertRefused(self.send(c.beacons(good, msg_id="x", **{field: value})), 422, "schema")
+        self.assertRefused(self.send(b"x" * 5000), 413, "too_large")
+        self.assertEqual(self.stored(), [])
+
+    def test_envelope_and_batch_must_agree(self):
+        c = self.car("car-a")
+        self.assertRefused(self.send(c.beacons(self.points(), device_id="car-b")), 422, "envelope_mismatch")
+        self.assertRefused(self.send(c.beacons(self.points(), msg_id="car-a-1-b7")), 422, "envelope_mismatch")
+
+    def test_signed_position_replaces_an_unsigned_one_for_the_same_moment(self):
+        c = self.car("car-a")
+        self.svc.add_beacons([{"vehicle_id": "car-a", "t": T0, "lat": 0.0, "lon": 0.0, "speed_mps": 0.0,
+                               "heading_deg": 0.0, "detector_on": False}])
+        self.assertEqual(self.send(c.beacons(self.points())).json()["status"], "accepted")
+        first = self.store.beacons_since(0)[0]
+        self.assertEqual((first["t"], first["lat"], bool(first["detector_on"])), (T0, at(0, -50)[0], True))
+        self.assertEqual(len(self.stored()), 10)
+
+    def test_silent_pass_counts_only_while_the_detector_is_on(self):
+        self.hazard()
+        for name, on in (("car-on", True), ("car-off", False)):
+            self.send(self.car(name).beacons(self.points(30, on=on)))
+        self.svc.evaluate(self.clock.t)
+        (h,) = self.store.active_hazards()
+        self.assertEqual([p["device_id"] for p in self.store.hazard_evidence(h["hazard_id"])["passes"]], ["car-on"])
+
+    def test_database_outage_asks_the_phone_to_retry(self):
+        c = self.car("car-a")
+        with mock.patch.object(self.store, "replace_beacons", side_effect=StoreUnavailable("down")):
+            r = self.send(c.beacons(self.points()))
+        self.assertEqual((r.status_code, r.json()["retryable"]), (503, True))
 
 
 class Contract(Case):

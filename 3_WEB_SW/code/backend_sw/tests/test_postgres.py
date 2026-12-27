@@ -104,6 +104,10 @@ class PgAccess(PgTest, test_backend.Access):
     pass
 
 
+class PgDeviceBeacons(PgTest, test_backend.DeviceBeacons):
+    pass
+
+
 class PgContract(PgTest, test_backend.Contract):
     pass
 
