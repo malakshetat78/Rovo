@@ -39,6 +39,15 @@ config ICVSP_ECU_CAMERA_PERIOD_MS
     default 5000
     range 500 60000
 
+config ICVSP_ECU_BEACONS
+    bool "All-in-one ECU: send the car's signed positions (beacons) to the phone"
+    depends on ICVSP_APP_ECU
+    default n
+    help
+        The backend uses them to see that a car drove over a place and felt nothing. Keep this off until the phone app
+        accepts beacon batches: an app that does not know them never sends the ACK, and every try delays the next report
+        by a few seconds.
+
 choice ICVSP_ECU_IMU_MOUNT
     prompt "All-in-one ECU: how the IMU sits in the car (z must point up)"
     depends on ICVSP_APP_ECU
