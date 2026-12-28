@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/app_colors.dart';
+import 'screens/ecu_warning_screen.dart';
 import 'screens/forgot_password_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/new_password_screen.dart';
 import 'screens/welcome_screen.dart';
 import 'services/beacon_service.dart';
+import 'services/ble_service.dart';
 import 'services/device_service.dart';
 import 'services/report_queue.dart';
 import 'services/report_uploader.dart';
@@ -26,6 +28,11 @@ Future<void> main() async {
 
   await ReportQueue.instance.cleanUp();
   ReportUploader.instance.kick();
+
+  // A hazard from the user's own ECU over Bluetooth: warn at once, no Internet needed.
+  BleService.instance.warnings.listen(
+    (warning) => _open(EcuWarningScreen(warning: warning)),
+  );
 
   Supabase.instance.client.auth.onAuthStateChange.listen(
     (data) {
