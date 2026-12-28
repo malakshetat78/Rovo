@@ -34,6 +34,12 @@ void grid_cell(double lat, double lon, char* out, size_t cap) {
     std::snprintf(out, cap, "cell:%ld:%ld", gy, gx);
 }
 
+float heading_0_360(float deg) {
+    float h = std::fmod(deg, 360.0f);
+    if (h < 0) h += 360.0f;
+    return h >= 359.95f ? 0.0f : h;  // keeps the printed value below 360
+}
+
 size_t EventBuilder::build(const Detection& d, const GnssFix& fix, char* buf, size_t cap,
                            char* msg_id_out, size_t msg_id_cap, const char* model) {
     if (fix.utc_ms <= 0) return 0;  // no GNSS time yet: the capture time would be unknown
@@ -46,9 +52,7 @@ size_t EventBuilder::build(const Detection& d, const GnssFix& fix, char* buf, si
     if (located) {
         char cell[40];
         grid_cell(fix.lat, fix.lon, cell, sizeof cell);
-        float heading = std::fmod(fix.heading_deg, 360.0f);
-        if (heading < 0) heading += 360.0f;
-        if (heading >= 359.95f) heading = 0.0f;  // keeps the printed value below 360
+        const float heading = heading_0_360(fix.heading_deg);
         const float speed = fix.speed_kmh > 0 ? fix.speed_kmh : 0.0f;
         std::snprintf(where, sizeof where,
                       "\"gps_valid\":true,\"latitude\":%.6f,\"longitude\":%.6f,\"position_accuracy_m\":%.1f,"

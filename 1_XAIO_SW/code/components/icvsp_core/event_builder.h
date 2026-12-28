@@ -43,6 +43,9 @@ constexpr int64_t kMaxUtcMs = 253402300800000LL;
 // 0 <= utc_ms < kMaxUtcMs.
 void format_utc(int64_t utc_ms, char out[25]);
 
+// Course in degrees as it is printed with one decimal: always 0.0 to 359.9.
+float heading_0_360(float deg);
+
 // Coarse grid cell (about 200 m) used as road_segment until the backend maps reports to real roads.
 void grid_cell(double lat, double lon, char* out, size_t cap);
 

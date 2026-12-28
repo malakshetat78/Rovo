@@ -17,7 +17,7 @@ namespace icvsp {
 //                   each signed line lands in the ReportQueue. A sample is used only if it was taken
 //                   after GNSS time became known and is at most kMaxSampleAgeMs old when read (a sample held
 //                   up by a slow loop would otherwise get the wrong place and time); its UTC is moved back
-//                   by its age.
+//                   by its age. Every new GNSS position goes to the Device too, for the beacons.
 //
 // Sending is not done here. Signed lines go to the Device's sink (the ReportQueue in the tests, a queue
 // to the delivery task on the board), and a separate delivery loop keeps the network link up (WifiLink)
@@ -48,6 +48,7 @@ private:
     State state_ = State::WaitingForTime;
     uint32_t imu_samples_ = 0, imu_discarded_ = 0, imu_stale_ = 0;
     uint32_t running_since_ms_ = 0;
+    uint32_t seen_positions_ = 0;
     int64_t last_sample_utc_ms_ = 0;
 };
 

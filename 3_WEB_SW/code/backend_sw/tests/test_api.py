@@ -15,6 +15,7 @@ from icvsp.model import to_iso
 
 ROOT = Path(__file__).resolve().parents[4]   # repository root
 GOLDEN = (ROOT / "5_TESTING/code/verification/golden/device_reports_v2.jsonl").read_text().splitlines()
+GOLDEN_BEACONS = (ROOT / "5_TESTING/code/verification/golden/device_beacons_v1.jsonl").read_text().splitlines()
 DEMO_KEY = json.loads(GOLDEN[0])["public_key"]
 T0 = 1790000000.0                  # 2026-09-21, the time of the golden reports
 T0_MS = int(T0 * 1000)

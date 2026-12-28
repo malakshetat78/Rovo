@@ -39,7 +39,7 @@ public:
     const char* name() const override { return name_; }
 
     bool connected() const { return dev_ != nullptr; }
-    bool calibrated() const { return have_cal_; }
+    bool calibrated() const override { return have_cal_; }
     uint32_t samples() const { return samples_; }
     uint32_t gaps() const { return gaps_; }          // more than 15 ms between two samples (one or more missed)
     uint32_t clipped() const { return clipped_; }    // an axis at the +-2 g limit

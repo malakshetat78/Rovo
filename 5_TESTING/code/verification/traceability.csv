@@ -318,3 +318,19 @@ B-125,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.t
 B-126,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_signed_position_replaces_an_unsigned_one_for_the_same_moment,FR-03
 B-127,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_silent_pass_counts_only_while_the_detector_is_on,FR-10
 B-128,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_database_outage_asks_the_phone_to_retry,FR-03
+F-125,Unit,5_TESTING/code/device_logic/test/test_beacons/test_main.cpp,test_ten_seconds_of_driving_make_the_batch_the_backend_accepts,FR-03 FR-SEC-07
+F-126,Unit,5_TESTING/code/device_logic/test/test_beacons/test_main.cpp,test_signature_covers_the_batch_and_is_not_valid_as_a_report,FR-SEC-07
+F-127,Unit,5_TESTING/code/device_logic/test/test_beacons/test_main.cpp,test_nothing_is_made_without_a_sink,FR-03
+F-128,Unit,5_TESTING/code/device_logic/test/test_beacons/test_main.cpp,test_detector_on_starts_with_the_second_point,FR-03 FR-10
+F-129,Unit,5_TESTING/code/device_logic/test/test_beacons/test_main.cpp,test_detector_is_off_below_its_speed_limit,FR-03 FR-10
+F-130,Unit,5_TESTING/code/device_logic/test/test_beacons/test_main.cpp,test_standing_still_is_not_sent_and_breaks_the_chain,FR-03 FR-10
+F-131,Unit,5_TESTING/code/device_logic/test/test_beacons/test_main.cpp,test_lost_imu_samples_turn_the_next_point_off,FR-03 FR-10
+F-132,Unit,5_TESTING/code/device_logic/test/test_beacons/test_main.cpp,test_missing_sensor_restart_or_calibration_means_off,FR-03 FR-10
+F-133,Unit,5_TESTING/code/device_logic/test/test_beacons/test_main.cpp,test_a_missed_position_turns_the_next_point_off,FR-03 FR-10
+F-134,Unit,5_TESTING/code/device_logic/test/test_beacons/test_main.cpp,test_poor_accuracy_is_off_and_a_useless_position_is_not_sent,FR-03 FR-10
+F-135,Unit,5_TESTING/code/device_logic/test/test_beacons/test_main.cpp,test_a_batch_that_does_not_fill_is_sent_after_a_wait,FR-03
+F-136,Unit,5_TESTING/code/device_logic/test/test_beacons/test_main.cpp,test_a_faster_receiver_still_gives_one_point_a_second,FR-03
+F-137,Unit,5_TESTING/code/device_logic/test/test_beacons/test_main.cpp,test_time_going_back_is_not_sent,FR-03
+F-138,Unit,5_TESTING/code/device_logic/test/test_beacons/test_main.cpp,test_the_longest_batch_fits_one_message,FR-03
+F-149,Integration,5_TESTING/code/device_logic/test/test_ecu_app/test_main.cpp,test_a_report_has_signed_positions_of_the_same_car_around_it,FR-03
+B-130,Integration,3_WEB_SW/code/backend_sw/tests/test_backend.py,DeviceBeacons.test_golden_batches_from_the_device_code_are_accepted,FR-03 FR-SEC-07

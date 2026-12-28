@@ -15,6 +15,7 @@ public:
     virtual bool begin() = 0;                          // false: part missing or not answering
     virtual bool read(uint32_t now_ms, ImuSample& out) = 0;  // false: no new sample
     virtual const char* name() const = 0;
+    virtual bool calibrated() const { return true; }   // false: a calibration is needed and missing
 };
 
 // Used when no IMU driver is present: never produces samples, so the board runs (GNSS, Wi-Fi, queue, uplink)

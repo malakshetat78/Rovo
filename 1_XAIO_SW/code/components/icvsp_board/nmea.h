@@ -49,6 +49,7 @@ public:
     GnssFix fix(uint32_t now_ms) const;
 
     bool has_time() const { return have_utc_; }
+    uint32_t positions() const { return positions_; }  // grows with every RMC that carries a measured position
     uint8_t satellites() const { return sats_; }
     const Stats& stats() const { return stats_; }
     float hdop() const { return hdop_; }           // 99 means unknown/invalid
@@ -88,6 +89,7 @@ private:
     bool have_rmc_ = false, have_gga_ = false;
     uint64_t rmc_rx_ = 0, gga_rx_ = 0;  // 64-bit device time of the last RMC / GGA
     bool have_utc_ = false;
+    uint32_t positions_ = 0;
     int64_t utc_base_ms_ = 0;  // UTC of the last RMC that carried a trusted time
     uint64_t utc_base_rx_ = 0;
     Stats stats_;

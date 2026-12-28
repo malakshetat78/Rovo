@@ -10,7 +10,7 @@ namespace icvsp {
 Device::Device(const char* device_id, uint32_t boot_id, uint8_t seed[32], Sink sink, void* ctx,
                TrackerConfig camera_cfg, FusionConfig fusion_cfg)
     : id_(device_id), sink_(sink), ctx_(ctx), camera_(camera_cfg), fusion_(fusion_cfg),
-      builder_(device_id, "imu-v0", boot_id) {
+      builder_(device_id, "imu-v0", boot_id), beacons_(device_id, boot_id) {
     keypair_from_seed(seed, sk_, pk_);
 }
 
@@ -34,6 +34,7 @@ const GnssFix& Device::fix_at(uint32_t t_ms) const {
 
 void Device::on_imu(const ImuSample& s, const GnssFix& fix) {
     remember(s.t_ms, fix);
+    beacons_.on_imu(s.t_ms);
     Detection d;
     if (imu_detector_.update(s, fix.speed_kmh, d)) fusion_.add_imu(d);
     emit(s.t_ms, false);
@@ -45,6 +46,27 @@ void Device::on_frame(uint32_t t_ms, const CamDetection* dets, size_t n, const G
     const size_t m = camera_.update(t_ms, fix.speed_kmh, dets, n, found, 4);
     for (size_t i = 0; i < m; ++i) fusion_.add_camera(found[i]);
     emit(t_ms, false);
+}
+
+void Device::on_position(uint32_t now_ms, const GnssFix& fix, bool imu_calibrated) {
+    if (beacon_sink_) beacons_.on_position(now_ms, fix, imu_calibrated);
+}
+
+void Device::poll_beacons(uint32_t now_ms) {
+    if (!beacon_sink_ || !beacons_.ready(now_ms)) return;
+    char batch[800], msg_id[96];
+    int64_t utc_ms = 0;
+    const size_t n = beacons_.build(batch, sizeof batch, msg_id, sizeof msg_id, utc_ms);
+    uint8_t sig[64];
+    const MessageHeader h{id_, msg_id, utc_ms};
+    if (!n || !sign_message(sk_, h, reinterpret_cast<const uint8_t*>(batch), n, sig, kBeaconDomain)) return;
+    char sig_hex[129], line[1100];
+    to_hex(sig, 64, sig_hex);
+    const int len = std::snprintf(line, sizeof line,
+                                  "{\"beacons\":%s,\"sender\":\"%s\",\"msg_id\":\"%s\",\"utc_ms\":%lld,"
+                                  "\"signature\":\"%s\"}",
+                                  batch, id_, msg_id, static_cast<long long>(utc_ms), sig_hex);
+    if (len > 0 && static_cast<size_t>(len) < sizeof line) beacon_sink_(line, beacon_ctx_);
 }
 
 void Device::emit(uint32_t now_ms, bool flush) {

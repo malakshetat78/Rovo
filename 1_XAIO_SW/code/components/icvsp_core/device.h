@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "beacon_builder.h"
 #include "bump_detector.h"
 #include "event_builder.h"
 #include "fusion.h"
@@ -16,6 +17,8 @@ namespace icvsp {
 // Each signed report is handed to `sink` as one line of JSON:
 //     {"event": {...}, "sender": ..., "msg_id": ..., "utc_ms": ..., "public_key": ..., "signature": ...}
 // The event bytes inside it are exactly the signed bytes, so receivers must forward the line unchanged.
+// With a beacon sink, the car's positions are signed too, ten in a batch (beacon_builder.h):
+//     {"beacons": {...}, "sender": ..., "msg_id": ..., "utc_ms": ..., "signature": ...}
 class Device {
 public:
     using Sink = void (*)(const char* line, void* ctx);
@@ -27,9 +30,18 @@ public:
     void on_imu(const ImuSample& s, const GnssFix& fix);                                // ~100 Hz
     void on_frame(uint32_t t_ms, const CamDetection* dets, size_t n, const GnssFix& fix);  // each camera frame
     void flush(uint32_t now_ms) { emit(now_ms, true); }                                  // e.g. at shutdown
+
+    // Beacons are off until this is called.
+    void set_beacon_sink(Sink sink, void* ctx) { beacon_sink_ = sink; beacon_ctx_ = ctx; }
+    void on_position(uint32_t now_ms, const GnssFix& fix, bool imu_calibrated);  // once per new GNSS position
+    void poll_beacons(uint32_t now_ms);                                          // often: hands over a finished batch
+
     // After a gap in the IMU data (sensor lost and back): the detector starts again, so its gravity and vibration
     // estimates and any half-finished jolt from before the gap are not mixed with the new samples.
-    void reset_imu() { imu_detector_ = BumpDetector(); }
+    void reset_imu() {
+        imu_detector_ = BumpDetector();
+        beacons_.detector_restarted();
+    }
 
     const uint8_t* public_key() const { return pk_; }
 
@@ -47,6 +59,9 @@ private:
     HazardTracker camera_;
     Fusion fusion_;
     EventBuilder builder_;
+    BeaconBuilder beacons_;
+    Sink beacon_sink_ = nullptr;
+    void* beacon_ctx_ = nullptr;
     GnssFix history_[kHistory] = {};
     uint32_t history_t_[kHistory] = {};
     size_t history_n_ = 0;

@@ -211,6 +211,7 @@ void NmeaParser::handle_rmc(char** f, size_t n, uint64_t now) {
         lat_ = lat;
         lon_ = lon;
         ever_active_ = true;
+        ++positions_;
     }
     double v;
     // missing, malformed or absurd (> 1000 knots): unknown
