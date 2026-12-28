@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
+import '../services/ble_service.dart';
 import '../services/device_service.dart';
 
 class DevicesScreen extends StatefulWidget {
@@ -15,6 +16,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
   final _deviceIdController = TextEditingController();
   final _codeController = TextEditingController();
   final DeviceService _service = DeviceService.instance;
+  final BleService _ble = BleService.instance;
 
   bool _linking = false;
   String? _error;
@@ -190,10 +192,47 @@ class _DevicesScreenState extends State<DevicesScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            const Text(
-              'Bluetooth connection is not active yet.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Color(0xFF65758A), fontSize: 12),
+            ListenableBuilder(
+              listenable: _ble,
+              builder: (context, _) => Column(
+                children: [
+                  Text(
+                    _ble.connected
+                        ? 'ECU connected by Bluetooth (${_ble.reportsReceived} reports received)'
+                        : _ble.connecting
+                        ? 'Searching for the ECU…'
+                        : 'ECU not connected by Bluetooth',
+                    textAlign: TextAlign.center,
+                  ),
+                  if (_ble.lastProblem != null)
+                    Text(
+                      _ble.lastProblem!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppColors.coral),
+                    ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    key: const Key('ble-connect'),
+                    onPressed: _ble.connecting
+                        ? null
+                        : _ble.connected
+                        ? _ble.disconnect
+                        : _ble.connect,
+                    child: Text(
+                      _ble.connected
+                          ? 'Disconnect ECU'
+                          : _ble.connecting
+                          ? 'Connecting…'
+                          : 'Connect ECU by Bluetooth',
+                    ),
+                  ),
+                  const Text(
+                    'Bench link: no pairing or owner check yet.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Color(0xFF65758A), fontSize: 12),
+                  ),
+                ],
+              ),
             ),
           ],
         );
