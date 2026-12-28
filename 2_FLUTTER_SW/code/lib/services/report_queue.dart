@@ -4,12 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
-class QueuedReport {
-  const QueuedReport({required this.id, required this.line});
+import 'signed_queue.dart';
 
-  final int id;
-  final Uint8List line;
-}
+export 'signed_queue.dart' show EnqueueResult;
 
 class ReportSummary {
   const ReportSummary({
@@ -27,21 +24,7 @@ class ReportSummary {
   final String? lastResult;
 }
 
-/// What [ReportQueue.store] did with a signed report line.
-enum EnqueueResult {
-  /// Saved as a new report.
-  stored,
-
-  /// The same report (same device_id, event_id and bytes) is already saved,
-  /// or was already finished.
-  duplicate,
-
-  /// A still-queued report has the same device_id and event_id but different
-  /// bytes. The new line is NOT saved; the conflict is logged on the old row.
-  conflict,
-}
-
-class ReportQueue extends ChangeNotifier {
+class ReportQueue extends ChangeNotifier implements SignedQueue {
   ReportQueue({this._databasePath});
 
   static final ReportQueue instance = ReportQueue();
@@ -207,7 +190,8 @@ class ReportQueue extends ChangeNotifier {
     return true;
   }
 
-  Future<QueuedReport?> nextQueued() async {
+  @override
+  Future<QueuedLine?> nextQueued() async {
     final db = await _db;
     final rows = await db.query(
       'reports',
@@ -220,16 +204,18 @@ class ReportQueue extends ChangeNotifier {
 
     if (rows.isEmpty) return null;
 
-    return QueuedReport(
+    return QueuedLine(
       id: rows.first['id'] as int,
       line: rows.first['line'] as Uint8List,
     );
   }
 
+  @override
   Future<void> markSent(int id, String result) {
     return _finish(id, stateSent, result);
   }
 
+  @override
   Future<void> markRejected(int id, String result) {
     return _finish(id, stateRejected, result);
   }
@@ -247,6 +233,7 @@ class ReportQueue extends ChangeNotifier {
     notifyListeners();
   }
 
+  @override
   Future<void> recordFailure(int id, String result) async {
     final db = await _db;
 
@@ -259,6 +246,7 @@ class ReportQueue extends ChangeNotifier {
     notifyListeners();
   }
 
+  @override
   Future<void> cleanUp() async {
     final db = await _db;
     final now = DateTime.now();

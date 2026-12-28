@@ -8,12 +8,16 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'api_service.dart';
+import 'beacon_queue.dart';
 import 'device_service.dart';
 
 enum TripStatus { stopped, starting, active, noDevice, noLocation }
 
 class BeaconService extends ChangeNotifier {
-  BeaconService._();
+  BeaconService._() : _deviceBatches = BeaconQueue.instance;
+
+  @visibleForTesting
+  BeaconService.forTest(this._deviceBatches, this._vehicleId);
 
   static final BeaconService instance = BeaconService._();
 
@@ -27,6 +31,7 @@ class BeaconService extends ChangeNotifier {
   static const _maxBuffered = 3600;
   static const _finalStatuses = {400, 403, 413, 422};
 
+  final BeaconQueue _deviceBatches;
   final http.Client _client = http.Client();
   final List<Map<String, Object>> _buffer = [];
 
@@ -44,6 +49,9 @@ class BeaconService extends ChangeNotifier {
 
   bool get isActive => status == TripStatus.active;
   int get waitingCount => _buffer.length;
+
+  /// True while the device sends signed positions of this car itself.
+  bool get deviceSends => _deviceBatches.deviceSends(_vehicleId);
 
   void _setStatus(TripStatus value) {
     status = value;
@@ -84,7 +92,7 @@ class BeaconService extends ChangeNotifier {
         // Keeps working if the user declines Google Location Accuracy.
         forceLocationManager: true,
       ),
-    ).listen(_addPosition, onError: (_) => _setStatus(TripStatus.noLocation));
+    ).listen(addPosition, onError: (_) => _setStatus(TripStatus.noLocation));
 
     _timer = Timer.periodic(_sendEvery, (_) => unawaited(_flush()));
     _setStatus(TripStatus.active);
@@ -125,7 +133,14 @@ class BeaconService extends ChangeNotifier {
         permission == LocationPermission.whileInUse;
   }
 
-  void _addPosition(Position position) {
+  @visibleForTesting
+  void addPosition(Position position) {
+    // The phone's points between the device's points would hide a pass.
+    if (deviceSends) {
+      _buffer.clear();
+      return;
+    }
+
     // No heading means no usable direction, so nothing is invented for it.
     if (position.heading < 0) return;
 
@@ -158,6 +173,7 @@ class BeaconService extends ChangeNotifier {
   }
 
   Future<void> _flush() async {
+    if (deviceSends) _buffer.clear();
     if (_sending || _buffer.isEmpty) return;
 
     _sending = true;

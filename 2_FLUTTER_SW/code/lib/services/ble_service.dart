@@ -3,8 +3,12 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'beacon_queue.dart';
 import 'ble_delivery_processor.dart';
+import 'ble_link_keeper.dart';
+import 'device_message.dart';
 import 'report_queue.dart';
 import 'report_uploader.dart';
 
@@ -93,20 +97,22 @@ class BleService extends ChangeNotifier {
     // The ECU keeps resending it; that is wanted, because a conflict means
     // an event_id was reused (an ECU bug) and must be visible, not dropped.
     persist: (bytes) async {
-      switch (await ReportQueue.instance.store(bytes)) {
-        case EnqueueResult.stored:
-          return StoreOutcome.stored;
-        case EnqueueResult.duplicate:
-          return StoreOutcome.alreadyStored;
-        case EnqueueResult.conflict:
-          lastProblem =
-              'The ECU sent a different report with an event ID that is '
-              'already saved. It was not acknowledged.';
-          notifyListeners();
-          return StoreOutcome.conflict;
+      final outcome = await saveDeviceMessage(
+        bytes,
+        reports: ReportQueue.instance,
+        beacons: BeaconQueue.instance,
+      );
+      if (outcome == StoreOutcome.conflict) {
+        lastProblem =
+            'The ECU sent a different message with an ID that is '
+            'already saved. It was not acknowledged.';
+        notifyListeners();
       }
+      return outcome;
     },
     onStored: (bytes) {
+      if (BeaconQueue.isBatch(bytes)) return;
+      reportsReceived++;
       final warning = EcuWarning.fromReport(bytes);
       if (warning != null && warning.isFresh(DateTime.now())) {
         _warnings.add(warning);
@@ -121,9 +127,9 @@ class BleService extends ChangeNotifier {
         (id >> 8) & 255,
         id & 255,
       ], withoutResponse: false);
-      reportsReceived++;
       notifyListeners();
       ReportUploader.instance.kick(); // uploads later, when online
+      ReportUploader.beacons.kick();
     },
   );
   StreamSubscription<List<ScanResult>>? _scanSubscription;
@@ -131,23 +137,58 @@ class BleService extends ChangeNotifier {
   StreamSubscription<BluetoothConnectionState>? _connectionSubscription;
   BluetoothDevice? _device;
   BluetoothCharacteristic? _ack;
+  Completer<BluetoothDevice>? _found;
   Future<void> _serial = Future.value();
+
+  static const _savedIdKey = 'ble_ecu_id';
+  late final BleLinkKeeper _keeper = BleLinkKeeper(_connectOnce);
+
+  /// The ECU the user connected to. Only this one is connected again: another
+  /// car with a ROVO device may be closer.
+  String? _ecuId;
 
   bool connecting = false;
   bool connected = false;
   int reportsReceived = 0;
   String? lastProblem;
 
+  /// True while the app keeps the link: connected, or trying again.
+  bool get active => _keeper.wanted;
+
+  /// Connects to the nearest ECU and keeps the link until [disconnect].
   Future<void> connect() async {
-    if (connecting || connected) return;
+    if (active) return;
+    _ecuId = null;
+    await _keeper.start();
+  }
+
+  /// At app start: goes back to the ECU the user was connected to.
+  Future<void> resume() async {
+    final preferences = await SharedPreferences.getInstance();
+    final id = preferences.getString(_savedIdKey);
+    if (id == null || active) return;
+    _ecuId = id;
+    await _keeper.start();
+  }
+
+  /// The user's disconnect: no more attempts, also after an app restart.
+  Future<void> disconnect() async {
+    _keeper.stop();
+    lastProblem = null;
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove(_savedIdKey);
+    await _closeLink();
+  }
+
+  Future<bool> _connectOnce() async {
+    if (connecting || connected) return connected;
     // Leftovers from a link that dropped by itself must not stay subscribed.
     if (_device != null ||
         _dataSubscription != null ||
         _connectionSubscription != null) {
-      await disconnect();
+      await _closeLink();
     }
     connecting = true;
-    lastProblem = null;
     notifyListeners();
     try {
       if (!await FlutterBluePlus.isSupported) {
@@ -158,10 +199,13 @@ class BleService extends ChangeNotifier {
           .first
           .timeout(const Duration(seconds: 12));
 
-      final found = Completer<BluetoothDevice>();
+      final found = _found = Completer<BluetoothDevice>();
+      found.future.ignore(); // the user may stop before it is awaited
+      if (!active) throw StateError('Stopped');
       _scanSubscription = FlutterBluePlus.onScanResults.listen((results) {
         for (final result in results) {
           if (result.advertisementData.serviceUuids.contains(serviceId) &&
+              (_ecuId == null || result.device.remoteId.str == _ecuId) &&
               !found.isCompleted) {
             found.complete(result.device);
             break;
@@ -177,6 +221,7 @@ class BleService extends ChangeNotifier {
       await _scanSubscription?.cancel();
       _scanSubscription = null;
 
+      if (!active) throw StateError('Stopped');
       _device = device;
       await _connectWithRetry(device);
       _connectionSubscription = device.connectionState.listen((state) {
@@ -184,7 +229,7 @@ class BleService extends ChangeNotifier {
           // The link dropped by itself: clean up exactly like a manual
           // disconnect, so the next connect does not add a second set of
           // listeners that would handle every fragment twice.
-          unawaited(disconnect());
+          unawaited(_closeLink().then((_) => _keeper.linkLost()));
         }
       });
       final services = await device.discoverServices();
@@ -215,13 +260,22 @@ class BleService extends ChangeNotifier {
       });
       connected = true;
       await data.setNotifyValue(true);
+      if (!identical(_device, device)) {
+        throw StateError('The ECU disconnected during setup');
+      }
+      lastProblem = null;
+      _ecuId = device.remoteId.str;
+      final preferences = await SharedPreferences.getInstance();
+      if (active) await preferences.setString(_savedIdKey, _ecuId!);
     } catch (error) {
-      lastProblem = 'Bluetooth connection failed: $error';
-      await disconnect();
+      if (active) lastProblem = 'Bluetooth connection failed: $error';
+      await _closeLink();
     } finally {
+      _found = null;
       connecting = false;
       notifyListeners();
     }
+    return connected;
   }
 
   /// Android often fails a first BLE connect with GATT error 133 (a generic
@@ -241,7 +295,7 @@ class BleService extends ChangeNotifier {
         } on Object {
           // Nothing to release.
         }
-        if (attempt >= attempts) rethrow;
+        if (attempt >= attempts || !identical(_device, device)) rethrow;
       }
     }
   }
@@ -256,7 +310,11 @@ class BleService extends ChangeNotifier {
     }
   }
 
-  Future<void> disconnect() async {
+  Future<void> _closeLink() async {
+    final found = _found;
+    if (found != null && !found.isCompleted) {
+      found.completeError(StateError('Stopped'));
+    }
     try {
       await FlutterBluePlus.stopScan();
     } on Exception {

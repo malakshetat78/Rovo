@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
+import '../services/beacon_queue.dart';
 import '../services/ble_service.dart';
 import '../services/device_service.dart';
 
@@ -193,13 +194,13 @@ class _DevicesScreenState extends State<DevicesScreen> {
             ),
             const SizedBox(height: 14),
             ListenableBuilder(
-              listenable: _ble,
+              listenable: Listenable.merge([_ble, BeaconQueue.instance]),
               builder: (context, _) => Column(
                 children: [
                   Text(
                     _ble.connected
                         ? 'ECU connected by Bluetooth (${_ble.reportsReceived} reports received)'
-                        : _ble.connecting
+                        : _ble.active
                         ? 'Searching for the ECU…'
                         : 'ECU not connected by Bluetooth',
                     textAlign: TextAlign.center,
@@ -210,19 +211,21 @@ class _DevicesScreenState extends State<DevicesScreen> {
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: AppColors.coral),
                     ),
+                  if (BeaconQueue.instance.lastProblem != null)
+                    Text(
+                      BeaconQueue.instance.lastProblem!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppColors.coral),
+                    ),
                   const SizedBox(height: 8),
                   OutlinedButton(
                     key: const Key('ble-connect'),
-                    onPressed: _ble.connecting
-                        ? null
-                        : _ble.connected
-                        ? _ble.disconnect
-                        : _ble.connect,
+                    onPressed: _ble.active ? _ble.disconnect : _ble.connect,
                     child: Text(
                       _ble.connected
                           ? 'Disconnect ECU'
-                          : _ble.connecting
-                          ? 'Connecting…'
+                          : _ble.active
+                          ? 'Stop searching'
                           : 'Connect ECU by Bluetooth',
                     ),
                   ),

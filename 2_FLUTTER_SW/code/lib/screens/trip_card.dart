@@ -18,6 +18,10 @@ class TripCard extends StatelessWidget {
 
     switch (beacons.status) {
       case TripStatus.active:
+        if (beacons.deviceSends) {
+          return 'Road alerts on · Your device sends its position.';
+        }
+
         return beacons.lastProblem ??
             'Road alerts on · Sent ${beacons.sentCount} · '
                 'Waiting ${beacons.waitingCount}';

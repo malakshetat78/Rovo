@@ -9,6 +9,7 @@ import 'screens/forgot_password_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/new_password_screen.dart';
 import 'screens/welcome_screen.dart';
+import 'services/beacon_queue.dart';
 import 'services/beacon_service.dart';
 import 'services/ble_service.dart';
 import 'services/device_service.dart';
@@ -27,12 +28,16 @@ Future<void> main() async {
   );
 
   await ReportQueue.instance.cleanUp();
+  await BeaconQueue.instance.cleanUp();
   ReportUploader.instance.kick();
+  ReportUploader.beacons.kick();
 
   // A hazard from the user's own ECU over Bluetooth: warn at once, no Internet needed.
   BleService.instance.warnings.listen(
     (warning) => _open(EcuWarningScreen(warning: warning)),
   );
+
+  unawaited(BleService.instance.resume());
 
   Supabase.instance.client.auth.onAuthStateChange.listen(
     (data) {
