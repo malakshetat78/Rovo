@@ -1,0 +1,44 @@
+# Compiles every ECU firmware type with the project's ESP-IDF version. The laptop tests in verification.yml cover the
+# hardware-free logic only; this check covers main/ and the drivers. Nothing is flashed and no real settings are used.
+name: firmware-build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "1_XAIO_SW/code/**"
+      - ".github/workflows/firmware-build.yml"
+  pull_request:
+    paths:
+      - "1_XAIO_SW/code/**"
+      - ".github/workflows/firmware-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firmware-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.type }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: espressif/idf:v5.5.6   # the version in 1_XAIO_SW/code/dependencies.lock
+    strategy:
+      fail-fast: false
+      matrix:
+        type: [prod, dev, smoke, camera, imu, gnss, ble, report]   # the types in CMakePresets.json
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        working-directory: 1_XAIO_SW/code
+        run: |
+          set -eo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh"
+          cp sdkconfig.local.example sdkconfig.local   # placeholder Wi-Fi values, only to compile
+          python build.py ${{ matrix.type }} build size
