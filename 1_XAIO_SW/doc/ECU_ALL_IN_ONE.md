@@ -39,7 +39,6 @@ OV3660 camera: one photo every 5 s, checked as a JPEG (runs alongside; no hazard
 - After the IMU is lost or has a gap over 100 ms, the detector starts again, so old and new samples are not mixed.
 - The key, IMU calibration and boot counter are read from NVS, which is never erased. The IMU calibration made
   with the T-010 firmware (type C there) is used here.
-
 - **A report for the phone is saved in flash first and deleted only after the phone's ACK** (128 reports, partition
   `reports`). After a restart the waiting reports are sent again. If the power goes just after an ACK, one report is
   sent twice, and the backend answers `duplicate`.
@@ -53,7 +52,8 @@ OV3660 camera: one photo every 5 s, checked as a JPEG (runs alongside; no hazard
 ```
 ECU t=..s | IMU ok 100/s used=../s gaps=.. clipped=.. lost=.. | GNSS bytes=.. sentences=.. sats=.. quality=..
 fix=yes/no time=yes/no speed=..km/h | app=running | CAM ok=.. fail=.. restarts=.. | BLE subscribed acked=..
-| STORE waiting=.. unsaved=.. expired=.. dropped=.. missed=.. flash_errors=.. | WIFI online stored=.. ... | signed=.. | RAM internal=.. min=.. block=.. psram=..
+| STORE waiting=.. unsaved=.. expired=.. dropped=.. missed=.. flash_errors=..
+| WIFI online stored=.. ... | signed=.. | RAM internal=.. min=.. block=.. psram=..
 | stack app=.. store=.. cam=.. net=.. | worst_loop=..us
 ```
 
