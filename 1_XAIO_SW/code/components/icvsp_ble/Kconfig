@@ -14,6 +14,11 @@ config ICVSP_BLE_MAX_ATTEMPTS
     default 3
     range 1 10
 
+config ICVSP_BLE_STALL_RETRY_MS
+    int "All-in-one ECU: milliseconds before a report the phone did not accept is tried again"
+    default 30000
+    range 5000 3600000
+
 config ICVSP_BLE_REPORT_GAP_MS
     int "Milliseconds between an ACK and the next test report"
     default 10000

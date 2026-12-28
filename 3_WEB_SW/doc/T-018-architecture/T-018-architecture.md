@@ -67,17 +67,17 @@ Paths are short: `ECU` = `1_XAIO_SW/code`, `APP` = `2_FLUTTER_SW/code/lib`, `WEB
 | 4 | Hazard report | One signed, fixed message | `ECU/components/icvsp_core/device.cpp`, `signer.cpp` | Done | T-016 TC-BLE-10: 7 of 7 signed test reports |
 | 5 | Beacon builder | Shows where the car was | none | To build | Step 5 |
 | 6 | Device identity | Signs reports and beacons | `nvs` partition | Done | Used in TC-BLE-10 |
-| 7 | Report store | A power cut must not lose reports | RAM queue of 8 in `ECU/main/ecu_main.cpp` | Branch | On `main` a restart loses waiting reports. The flash store is on `nourseen/t018-report-store`, with laptop tests. It is based on the NVS queue in `feat/ble-durable-nvs-queue`. Not run on the board |
+| 7 | Report store | A power cut must not lose reports | `ECU/components/icvsp_board/report_store.cpp`, `ECU/main/nvs_report_flash.cpp` | Partial | `test_report_store` on the laptop. Based on the NVS queue in `feat/ble-durable-nvs-queue`. Missing: a run on the board (TC-ECU-11 to 13) |
 | 8 | Beacon ring | Holds beacons while the phone is away | none | To build | Step 5 |
-| 9 | BLE sender | Delivers one message at a time | `ECU/components/icvsp_ble/ble_test.cpp` | Partial | Reports pass T-016. Missing: beacons. Retry after a stall is on `nourseen/t018-report-store` |
-| 10 | BLE receiver | Saves, then sends the ACK | `feat/flutter-ble-durable-ack` | Branch | Unit tests on the branch. A newer version (`shahesta/flutter-ble-warning`) passed T-016 run 2 but is not on GitHub. Step 2 starts from it if it is available |
+| 9 | BLE sender | Delivers one message at a time | `ECU/components/icvsp_ble/ble_test.cpp` | Partial | Reports pass T-016. A report the phone refuses is set aside and tried again later. Missing: beacons |
+| 10 | BLE receiver | Saves, then sends the ACK | `shahesta/t018-app-ble` | Branch | #48, with unit tests. The version before it passed T-016 run 2. Missing: beacon batches |
 | 11 | Phone store | Keeps data when there is no internet | `APP/services/report_queue.dart` | Partial | Section 5, rules 3 and 4. Missing: beacon batches |
 | 12 | Uploader | Sends the same bytes, with retry | `APP/services/report_uploader.dart` | Partial | `report_upload_test.dart`. Missing: beacon batches |
 | 13 | Background service | Android stops the app when the screen is off | none | To build | Needs Bluetooth and foreground-service permissions. Step 7 |
 | 14 | `POST /reports` | Checks and stores a report | `WEB/backend_sw/icvsp_backend/service.py` | Done | `test_backend.py`, `test_postgres.py` |
-| 15 | `POST /beacons/device` | Checks and stores a signed batch | `WEB/backend_sw/icvsp_backend/service.py` | Branch | #46, with backend tests. On `main`, `POST /beacons` accepts only unsigned phone positions |
+| 15 | `POST /beacons/device` | Checks and stores a signed batch | `WEB/backend_sw/icvsp_backend/service.py` | Done | `test_backend.py`, `test_postgres.py`. `POST /beacons` still takes unsigned phone positions |
 | 16 | Database | Reports, beacons, hazards, devices, who was warned | `WEB/database/supabase` | Done | No new table is needed |
-| 17 | Trust engine | One report must not warn everyone | `WEB/engine/icvsp` | Partial | Engine tests exist. The two rules in section 6 are in #44 and #45 |
+| 17 | Trust engine | One report must not warn everyone | `WEB/engine/icvsp` | Done | Engine tests, including the two rules in section 6 |
 | 18 | `POST /hazards/ahead` | Warns only the drivers concerned | `WEB/backend_sw/icvsp_backend/ahead.py` | Done | `test_backend.py` |
 | 19 | Poller | Asks for hazards during a trip | `APP/services/hazard_alert_service.dart` | Partial | `hazard_alert_service_test.dart` exists, but CI does not run it. Step 2 |
 | 20 | Alert | Reaches the driver | `APP/screens/alert_screen.dart` | Partial | `alert_screen_test.dart`. Missing: the car's own detection, which arrives with part 10 |
@@ -86,15 +86,15 @@ Paths are short: `ECU` = `1_XAIO_SW/code`, `APP` = `2_FLUTTER_SW/code/lib`, `WEB
 local run. CI covers the engine, the backend and the firmware logic. **CI does not run the app's
 tests**, and they were not run for this review, so part 19 is not Done yet.
 
-**The largest unproven point:** all ECU parts run together in one firmware that has never run on the board. Its ten
-test cases (TC-ECU-01 to 10) are still "not run".
+**The largest unproven point:** all ECU parts run together in one firmware that has never run on the board. Its 13
+test cases (TC-ECU-01 to 13) are still "not run".
 
 ## 4. Messages
 
 | Message | Format | Signed text starts with | Status |
 |---|---|---|---|
 | Hazard report | `{"event":{…},"sender","msg_id","utc_ms","signature"}` | `ICVSP-v1` | Exists, does not change |
-| Beacon batch | `{"beacons":{"schema_version","device_id","boot_id","batch_seq","points":[…]},"sender","msg_id","utc_ms","signature"}` | `ICVSP-beacon-v1` | Proposed, backend side in #46 |
+| Beacon batch | `{"beacons":{"schema_version","device_id","boot_id","batch_seq","points":[…]},"sender","msg_id","utc_ms","signature"}` | `ICVSP-beacon-v1` | Backend side done. The device does not send it yet |
 
 - A point is `[utc_ms, lat, lon, speed_mps, heading_deg, detector_on]`.
 - `detector_on` is true only when the IMU is healthy and calibrated, GNSS time is valid and the speed is 8 km/h or more.
@@ -174,7 +174,7 @@ Each step is one branch and one pull request, reviewed by the owner of that code
 | 3 | Trust engine rules R1 and R2 | 17 | No | All old tests pass, and the before and after simulation is attached |
 | 4 | Report store in flash, retry and expiry | 7, 9 | Board, at the end | 5 waiting reports survive a power cut and arrive once |
 | 5 | Beacons: format, builder, ring, endpoint | 5, 8, 9, 11, 12, 15 | Board, at the end | A changed, old or repeated batch gets the right answer. Every report has a beacon within 5 s |
-| 6 | Run the all-in-one firmware | 1 to 9 | Board and a drive | TC-ECU-01 to 08 and 10 have results (09 needs Wi-Fi, which is off) |
+| 6 | Run the all-in-one firmware | 1 to 9 | Board and a drive | TC-ECU-01 to 08 and 10 to 13 have results (09 needs Wi-Fi, which is off) |
 | 7 | Background service | 13 | Phone | Reports arrive with the screen off for 30 minutes |
 | 8 | End-to-end test | all | Two boards and a drive | Section 8 has a result for every check |
 

@@ -22,8 +22,8 @@ Parts 1 to 5 each have a `code` folder and a `doc` folder.
 | Part | Status |
 |---|---|
 | ECU firmware, one part at a time | Camera (T-012), IMU (T-010), GNSS (T-014) and BLE to the phone app (T-016) each tested on the physical board ([test cases](5_TESTING/doc/README.md)); open items (for example the gyro limit, GNSS removal restart) are listed in each test file. The `report` firmware was tested on the ESP32-S3 emulator against the live backend |
-| ECU firmware, all parts together (production build) | Builds with 0 warnings; **not yet run on the board** (TC-ECU-01 to 10) |
-| Device logic (IMU detector, camera and IMU fusion, signing, replay window, report queue, NMEA parser) | 110 laptop tests on the firmware's own code; detector thresholds still to be tuned on real drives |
+| ECU firmware, all parts together (production build) | Builds with 0 warnings; **not yet run on the board** (TC-ECU-01 to 13) |
+| Device logic (IMU detector, camera and IMU fusion, signing, replay window, report queue and flash store, NMEA parser) | 124 laptop tests on the firmware's own code; detector thresholds still to be tuned on real drives |
 | Trust and consensus engine | Prototype, 61 tests, evaluated in simulation (results below) |
 | Backend | Deployed on AWS Lambda with the team Supabase database: device registry, signed-report checks, replay defence, hazards ahead, sign-in and roles, reputation, operator dashboard |
 | Camera detector, Pro unit (YOLO11n) | Best model v3c (fine-tuned on Egyptian day and night video): public test mAP50 0.846. Later runs v4 and v5 did not beat it |
@@ -84,7 +84,7 @@ requirement and fails if a test is unlisted or failing. Details: [5_TESTING/code
 
 ## Next
 
-1. Run the production firmware on the board (TC-ECU-01 to 10), then in a car
+1. Run the production firmware on the board (TC-ECU-01 to 13), then in a car
 2. BLE follow-up tests (T-017): delay to the phone, bad messages, unknown phones
 3. Record Egyptian drives (video, IMU, GNSS) to tune the IMU detector and test the camera
 4. ESPDet-Pico on the chip; engine defence against insiders

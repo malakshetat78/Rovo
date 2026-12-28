@@ -1,9 +1,11 @@
 // ICVSP ECU, all-in-one firmware: every part of the ECU running at the same time on the XIAO ESP32-S3 Sense.
 //
 //   app task (core 1)      every 5 ms: GNSS bytes -> NMEA parser; EcuApp.tick() reads the IMU (100 Hz, real MPU6050)
-//                          -> detect -> fuse -> sign (Ed25519). Each signed report is copied to the BLE queue and,
+//                          -> detect -> fuse -> sign (Ed25519). Each signed report is copied to the store queue and,
 //                          when Wi-Fi is set up, to the Wi-Fi queue; the app task never waits for either.
-//   BLE (NimBLE)           sends each queued report to the phone (same GATT service and ACK rules as T-016).
+//   store task (core 0)    saves each report in flash, so a power cut does not lose it, and removes expired ones.
+//   BLE (NimBLE)           sends the oldest stored report to the phone (same GATT service and ACK rules as T-016). The
+//                          report is deleted only after the phone's ACK.
 //   delivery task (core 0) only when a Wi-Fi name is set in sdkconfig.local: Wi-Fi link + Uplink -> POST /reports.
 //   camera task (core 0)   one QVGA photo every CONFIG_ICVSP_ECU_CAMERA_PERIOD_MS, checked as a JPEG. There is no
 //                          hazard detection from photos on the chip yet (no AI model), so photos are not fused.
@@ -33,6 +35,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "gnss_uart.h"
 #include "http_transport.h"
@@ -41,7 +44,9 @@
 #include "net_link.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "nvs_report_flash.h"
 #include "nvs_secret_store.h"
+#include "report_store.h"
 #include "sdkconfig.h"
 #include "sense_camera.h"
 #include "uplink.h"
@@ -54,7 +59,8 @@ namespace {
 constexpr uint32_t kAppPeriodMs = 5;       // app loop: IMU data-ready is polled twice per 10 ms sample
 static_assert(pdMS_TO_TICKS(kAppPeriodMs) > 0, "the app period must be at least one tick: CONFIG_FREERTOS_HZ=1000 (sdkconfig.ecu)");
 constexpr uint32_t kStatusEveryMs = 5000;
-constexpr UBaseType_t kBleQueueDepth = 8;  // reports waiting for the phone
+constexpr UBaseType_t kStoreQueueDepth = 8;  // hand-off to the store task (the store itself holds 128 reports)
+constexpr uint32_t kStoreMaintainMs = 60000;
 constexpr UBaseType_t kWifiQueueDepth = 4; // hand-off to the delivery task (which has its own 32-report queue)
 constexpr bool kWifiEnabled = CONFIG_ICVSP_WIFI_SSID[0] != '\0';
 
@@ -65,15 +71,21 @@ struct Line {
 uint32_t now_ms() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
 float random_unit() { return (esp_random() >> 8) * (1.0f / 16777216.0f); }
 
-QueueHandle_t g_ble_q = nullptr;
+QueueHandle_t g_store_q = nullptr;
+SemaphoreHandle_t g_store_lock = nullptr;
+ReportStore* g_store = nullptr;  // used under g_store_lock
+uint32_t g_sending_id = 0;       // the stored report the BLE task is sending (BLE task only)
+uint32_t g_set_aside_ms = 0;     // when the phone last did not accept a report (BLE task only)
+bool g_sending_retry = false;    // that report was set aside before (BLE task only)
+bool g_retry_now = false;        // the phone took such a report: try the next one without a pause (BLE task only)
 QueueHandle_t g_wifi_q = nullptr;
 std::atomic<bool> g_clock_set{false};  // system clock set from GNSS (needed for HTTPS certificate dates)
-std::atomic<uint32_t> g_signed{0}, g_ble_dropped{0}, g_wifi_dropped{0};
+std::atomic<uint32_t> g_signed{0}, g_store_missed{0}, g_wifi_dropped{0};
 std::atomic<uint32_t> g_cam_ok{0}, g_cam_fail{0}, g_cam_restarts{0};
 std::atomic<bool> g_cam_running{false};
 std::atomic<int> g_net_state{-1};  // WifiLink::State, -1 = Wi-Fi not set up
 std::atomic<uint32_t> g_stored{0}, g_refused{0}, g_send_fail{0}, g_not_prov{0}, g_wifi_queued{0};
-TaskHandle_t g_app_task = nullptr, g_cam_task = nullptr, g_delivery_task = nullptr;
+TaskHandle_t g_app_task = nullptr, g_store_task = nullptr, g_cam_task = nullptr, g_delivery_task = nullptr;
 
 [[noreturn]] void halt(const char* why)
 {
@@ -88,22 +100,96 @@ void sink(const char* line, void*)  // called by Device on the app task: copy an
     const size_t n = strnlen(line, sizeof l.s);
     ++g_signed;
     if (n >= sizeof l.s) {
-        ++g_ble_dropped;
+        ++g_store_missed;
         if (kWifiEnabled) ++g_wifi_dropped;
         return;
     }
     std::memcpy(l.s, line, n + 1);
     std::printf("ECU report signed #%" PRIu32 " (%u bytes) -> phone%s\n", g_signed.load(), static_cast<unsigned>(n),
                 kWifiEnabled ? " + backend" : "");
-    if (xQueueSend(g_ble_q, &l, 0) != pdTRUE) ++g_ble_dropped;
+    if (xQueueSend(g_store_q, &l, 0) != pdTRUE) ++g_store_missed;
     if (kWifiEnabled && xQueueSend(g_wifi_q, &l, 0) != pdTRUE) ++g_wifi_dropped;
 }
+
+struct StoreLock {
+    StoreLock() { xSemaphoreTake(g_store_lock, portMAX_DELAY); }
+    ~StoreLock() { xSemaphoreGive(g_store_lock); }
+};
 
 std::string next_ble_report()  // called by the BLE task; empty = nothing waiting
 {
     static Line l;
-    if (xQueueReceive(g_ble_q, &l, 0) != pdTRUE) return {};
-    return std::string(l.s);
+    StoreLock lock;
+    g_sending_id = g_store->front(l.s);
+    g_sending_retry = false;
+    // Only reports the phone did not accept are left: after a pause, offer one of them again. A new report waits for
+    // that one at most.
+    if (g_sending_id == 0 && (g_retry_now || now_ms() - g_set_aside_ms >= CONFIG_ICVSP_BLE_STALL_RETRY_MS) &&
+        g_store->retry_set_aside()) {
+        g_sending_id = g_store->front(l.s);
+        g_sending_retry = true;
+    }
+    return g_sending_id ? std::string(l.s) : std::string();
+}
+
+void ble_report_acked()  // called by the BLE task: the phone has saved the report
+{
+    StoreLock lock;
+    g_store->remove(g_sending_id);
+    g_sending_id = 0;
+    if (g_sending_retry) g_retry_now = true;
+}
+
+void ble_report_not_acked()  // called by the BLE task: keep the report, send the others first
+{
+    StoreLock lock;
+    g_store->set_aside(g_sending_id);
+    g_sending_id = 0;
+    g_set_aside_ms = now_ms();
+    g_retry_now = false;
+}
+
+int64_t utc_now_ms()  // 0 until GNSS has set the clock
+{
+    timeval tv;
+    if (!g_clock_set || gettimeofday(&tv, nullptr) != 0) return 0;
+    return static_cast<int64_t>(tv.tv_sec) * 1000 + tv.tv_usec / 1000;
+}
+
+void store_task(void*)
+{
+    static Line l;
+    uint32_t next_maintain = 0;
+    for (;;) {
+        const bool got = xQueueReceive(g_store_q, &l, pdMS_TO_TICKS(1000)) == pdTRUE;
+        const uint32_t now = now_ms();
+        const bool maintain = static_cast<int32_t>(now - next_maintain) >= 0;
+        if (!got && !maintain) continue;
+        StoreLock lock;
+        if (got && !g_store->add(l.s)) ++g_store_missed;
+        if (maintain) {
+            g_store->maintain(utc_now_ms());
+            next_maintain = now + kStoreMaintainMs;
+        }
+    }
+}
+
+void start_store()
+{
+    static NvsReportFlash flash;
+    const bool saved = flash.begin();
+    // 143 KB: in PSRAM, like the other report buffers.
+    void* mem = heap_caps_malloc(sizeof(ReportStore), MALLOC_CAP_SPIRAM);
+    g_store_q = xQueueCreateWithCaps(kStoreQueueDepth, sizeof(Line), MALLOC_CAP_SPIRAM);
+    g_store_lock = xSemaphoreCreateMutex();
+    if (mem == nullptr || g_store_q == nullptr || g_store_lock == nullptr) halt("no memory for the report store");
+    g_store = new (mem) ReportStore(saved ? &flash : nullptr);
+    g_store->load();
+    std::printf("ECU report store: %s, %" PRIu32 " report(s) from before the restart, %" PRIu32 " unreadable\n",
+                saved ? "flash" : "RAM ONLY, a restart loses waiting reports", g_store->stats().restored,
+                g_store->stats().flash_errors);
+    if (xTaskCreatePinnedToCore(store_task, "store", 4096, nullptr, 3, &g_store_task, 0) != pdPASS)
+        halt("no memory for the store task");
 }
 
 void delivery_task(void*)
@@ -234,6 +320,8 @@ void app_task(void* arg)
 
     uint32_t seen_lost = 0, next_status = now_ms() + kStatusEveryMs, next_clock = 0;
     uint32_t last_samples = 0, last_used = 0, worst_loop_us = 0;
+    ReportStore::Stats store;
+    size_t store_size = 0, store_unsaved = 0;
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(kAppPeriodMs));
@@ -262,28 +350,38 @@ void app_task(void* arg)
         if (static_cast<int32_t>(now - next_status) >= 0) {
             next_status += kStatusEveryMs;
             const BleLinkStatus ble = ble_link_status();
+            // Never wait here: the store may be writing to flash. An old copy is printed instead.
+            if (xSemaphoreTake(g_store_lock, 0) == pdTRUE) {
+                store = g_store->stats();
+                store_size = g_store->size();
+                store_unsaved = g_store->unsaved();
+                xSemaphoreGive(g_store_lock);
+            }
             const uint32_t samples = imu.samples(), used = app.imu_samples();
             std::printf("ECU t=%" PRIu32 "s | IMU %s %" PRIu32 "/s used=%" PRIu32 "/s gaps=%" PRIu32 " clipped=%" PRIu32
                         " lost=%" PRIu32 " | GNSS bytes=%" PRIu32 " sentences=%" PRIu32 " sats=%u quality=%d fix=%s time=%s"
                         " speed=%.0fkm/h | app=%s | CAM ok=%" PRIu32 " fail=%" PRIu32 " restarts=%" PRIu32
-                        " | BLE %s acked=%" PRIu32 " waiting=%u dropped=%" PRIu32 " | WIFI %s stored=%" PRIu32
+                        " | BLE %s acked=%" PRIu32 " | STORE waiting=%u unsaved=%u expired=%" PRIu32 " dropped=%" PRIu32
+                        " missed=%" PRIu32 " flash_errors=%" PRIu32 " | WIFI %s stored=%" PRIu32
                         " refused=%" PRIu32 " send_fail=%" PRIu32 " not_registered=%" PRIu32 " queued=%" PRIu32
                         " dropped=%" PRIu32 " | signed=%" PRIu32 " | RAM internal=%u min=%u block=%u psram=%u"
-                        " | stack app=%" PRIu32 " cam=%" PRIu32 " net=%" PRIu32 " | worst_loop=%" PRIu32 "us\n",
+                        " | stack app=%" PRIu32 " store=%" PRIu32 " cam=%" PRIu32 " net=%" PRIu32
+                        " | worst_loop=%" PRIu32 "us\n",
                         now / 1000, imu.connected() ? "ok" : "LOST", (samples - last_samples) * 1000 / kStatusEveryMs,
                         (used - last_used) * 1000 / kStatusEveryMs, imu.gaps(), imu.clipped(), imu.lost_count(),
                         uart.bytes(), gnss.stats().sentences, static_cast<unsigned>(gnss.satellites()), gnss.fix_quality(),
                         fix.valid ? "yes" : "no", fix.utc_ms > 0 ? "yes" : "no", fix.valid ? fix.speed_kmh : 0.0f,
                         to_string(app.state()), g_cam_ok.load(), g_cam_fail.load(), g_cam_restarts.load(),
                         ble.subscribed ? "subscribed" : (ble.connected ? "connected" : "advertising"), ble.acked,
-                        static_cast<unsigned>(uxQueueMessagesWaiting(g_ble_q)), g_ble_dropped.load(),
+                        static_cast<unsigned>(store_size), static_cast<unsigned>(store_unsaved), store.expired,
+                        store.dropped, g_store_missed.load(), store.flash_errors,
                         net_text(g_net_state), g_stored.load(), g_refused.load(), g_send_fail.load(), g_not_prov.load(),
                         g_wifi_queued.load(), g_wifi_dropped.load(), g_signed.load(),
                         static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
                         static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
                         static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),
                         static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)), stack_left(g_app_task),
-                        stack_left(g_cam_task), stack_left(g_delivery_task), worst_loop_us);
+                        stack_left(g_store_task), stack_left(g_cam_task), stack_left(g_delivery_task), worst_loop_us);
             last_samples = samples;
             last_used = used;
             worst_loop_us = 0;
@@ -329,9 +427,8 @@ extern "C" void app_main(void)
     for (int i = 0; i < 32; ++i) std::snprintf(pk + 2 * i, 3, "%02x", device.public_key()[i]);
     std::printf("ECU device=%s boot_id=%" PRIu32 " key=%s public_key=%s\n", device_id, boot_id, to_string(ks), pk);
 
-    g_ble_q = xQueueCreateWithCaps(kBleQueueDepth, sizeof(Line), MALLOC_CAP_SPIRAM);
-    if (g_ble_q == nullptr) halt("no memory for the BLE report queue");
-    start_ble_link(next_ble_report);
+    start_store();
+    start_ble_link(next_ble_report, ble_report_acked, ble_report_not_acked);
 
     if (kWifiEnabled) {
         g_wifi_q = xQueueCreateWithCaps(kWifiQueueDepth, sizeof(Line), MALLOC_CAP_SPIRAM);

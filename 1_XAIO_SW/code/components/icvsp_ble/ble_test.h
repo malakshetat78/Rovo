@@ -14,9 +14,14 @@ using ReportMaker = std::string (*)();
 // T-016 test firmware: make_report makes a new signed test report each time (empty = failure).
 void start_ble_test(ReportMaker make_report);
 
-// All-in-one ECU firmware: next_report returns the next queued signed report, or an empty string when none is
-// waiting (normal; asked again every 200 ms). Same GATT service, frames, ACK and retry rules as the test.
-void start_ble_link(ReportMaker next_report);
+// All-in-one ECU firmware: next_report returns the oldest waiting signed report, or an empty string when none is
+// waiting (normal; asked again every 200 ms). report_acked is called once the phone has that report, and only then
+// may the caller delete it. After 3 attempts without an ACK, report_not_acked is called instead: the caller must keep
+// the report and offer it again later, so one report the phone refuses cannot block the others. After giving a report,
+// next_report is called again only after one of the two. Same GATT service, frames and ACK rules as the test.
+using ReportAcked = void (*)();
+using ReportNotAcked = void (*)();
+void start_ble_link(ReportMaker next_report, ReportAcked report_acked, ReportNotAcked report_not_acked);
 
 struct BleLinkStatus {
     bool connected = false;
