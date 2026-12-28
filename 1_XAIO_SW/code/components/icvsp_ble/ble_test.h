@@ -16,10 +16,12 @@ void start_ble_test(ReportMaker make_report);
 
 // All-in-one ECU firmware: next_report returns the oldest waiting signed report, or an empty string when none is
 // waiting (normal; asked again every 200 ms). report_acked is called once the phone has that report, and only then
-// may the caller delete it; next_report is not called again before that. Same GATT service, frames and ACK rules as
-// the test. After 3 attempts without an ACK, the report is sent again every 30 s instead of waiting for a reconnect.
+// may the caller delete it. After 3 attempts without an ACK, report_not_acked is called instead: the caller must keep
+// the report and offer it again later, so one report the phone refuses cannot block the others. After giving a report,
+// next_report is called again only after one of the two. Same GATT service, frames and ACK rules as the test.
 using ReportAcked = void (*)();
-void start_ble_link(ReportMaker next_report, ReportAcked report_acked);
+using ReportNotAcked = void (*)();
+void start_ble_link(ReportMaker next_report, ReportAcked report_acked, ReportNotAcked report_not_acked);
 
 struct BleLinkStatus {
     bool connected = false;

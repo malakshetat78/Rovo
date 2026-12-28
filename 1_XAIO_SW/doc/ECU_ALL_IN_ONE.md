@@ -4,10 +4,10 @@ One firmware where every part of the ECU runs at the same time: IMU, GNSS, camer
 up, Wi-Fi to the backend. It is the **production** build (`python build.py prod`; in VS Code "PRODUCTION: ..."), and the **development** build (`python build.py dev`) is the same firmware with debug checks.
 Main file: `1_XAIO_SW/code/main/ecu_main.cpp`.
 
-**Status:** builds with ESP-IDF v5.5.6 with 0 warnings and was reviewed twice (Codex). It has **not been run on
-the board yet**. Each part was tested alone (T-010, T-012, T-014, T-016); running them together is what the
-test cases in [5_TESTING/doc/ecu_all_in_one](../../5_TESTING/doc/ecu_all_in_one/ECU-all-in-one-test-cases.md)
-must show.
+**Status:** every pull request that changes the firmware compiles it with ESP-IDF v5.5.6 (`firmware-build` on GitHub).
+It has **not been run on the board yet**. Each part was tested alone (T-010, T-012, T-014, T-016); running them
+together is what the test cases in
+[5_TESTING/doc/ecu_all_in_one](../../5_TESTING/doc/ecu_all_in_one/ECU-all-in-one-test-cases.md) must show.
 
 ## How the parts work together
 
@@ -43,7 +43,8 @@ OV3660 camera: one photo every 5 s, checked as a JPEG (runs alongside; no hazard
 - **A report for the phone is saved in flash first and deleted only after the phone's ACK** (128 reports, partition
   `reports`). After a restart the waiting reports are sent again. If the power goes just after an ACK, one report is
   sent twice, and the backend answers `duplicate`.
-- A report the phone does not acknowledge is tried 3 times, then again every 30 s and after every reconnect.
+- A report the phone does not acknowledge is tried 3 times, then set aside so the reports behind it can go. It stays in
+  flash. When no other report is waiting, one such report is tried again about every 30 s.
 - Reports the backend would refuse as too old are deleted and counted: potholes after 47 hours, others after 13
   days. When the store is full, the oldest speed bump goes first: potholes are more dangerous.
 

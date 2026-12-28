@@ -15,7 +15,7 @@
 // Transport rules:
 //   - One report in flight at a time (stop-and-wait).
 //   - Send the whole report again 2 s after its last fragment if no ACK came; 3 attempts, then stall and warn.
-//     A late matching ACK is still accepted.
+//     A late matching ACK is still accepted. (Link mode does not stall, see below.)
 //   - A new connection or subscription sends the unacknowledged report again (same bytes, same transport ID)
 //     from fragment 0 with fresh attempts. A new report is only made after an ACK.
 //   - An ACK counts only after every fragment of the report was sent at least once.
@@ -32,8 +32,9 @@
 //        ACK the next one is made. An empty result is a failure (BLE FAIL line).
 //   link (start_ble_link, all-in-one ECU firmware): next_report() takes the next signed report from the ECU's
 //        queue; empty means none waiting, which is normal, so it asks again every 200 ms without a FAIL line.
-//        After an ACK report_acked() tells the ECU to delete the report, and the next one starts at once. A
-//        stalled report is tried again every CONFIG_ICVSP_BLE_STALL_RETRY_MS.
+//        After an ACK report_acked() tells the ECU to delete the report, and the next one starts at once.
+//        After the last attempt without an ACK report_not_acked() tells the ECU to keep the report for later, and the
+//        next one starts at once, so a report the phone refuses cannot block the others.
 // In both modes the report bytes are taken first and the transport ID only after, so polling an empty queue never
 // uses up transport IDs.
 //
@@ -84,11 +85,11 @@ constexpr size_t kMaxChunkBytes = 240;  // min(MTU - 3, 244) - 4 at MTU 247 and 
 constexpr uint32_t kRetryTimeoutMs = CONFIG_ICVSP_BLE_RETRY_MS;
 constexpr uint8_t kMaxAttempts = CONFIG_ICVSP_BLE_MAX_ATTEMPTS;
 constexpr uint32_t kSendTickMs = 30;
-constexpr uint32_t kStallRetryMs = CONFIG_ICVSP_BLE_STALL_RETRY_MS;
 constexpr uint32_t kReportGapMs = CONFIG_ICVSP_BLE_REPORT_GAP_MS;
 
 ReportMaker g_make_report = nullptr;
 ReportAcked g_report_acked = nullptr;
+ReportNotAcked g_report_not_acked = nullptr;
 bool g_link_mode = false;
 constexpr uint32_t kLinkPollMs = 200;  // link mode: how often an empty report queue is asked again
 std::atomic<uint32_t> g_acked_count{0};  // copy of g_acked_total for ble_link_status() (other tasks)
@@ -429,13 +430,6 @@ void ble_task(void*)
                 start_new_report();
             }
 
-            if (g_link_mode && g_stalled && g_connected && g_subscribed && now - g_last_send_ms >= kStallRetryMs) {
-                g_stalled = false;
-                g_attempt = 1;
-                g_next_fragment = 0;
-                log_line("BLE trying stalled transport_id=%u again\n", g_transport_id);
-            }
-
             if (g_connected && g_subscribed && g_transport_id != 0 && !g_stalled) {
                 if (g_next_fragment < g_fragment_count) {
                     if (send_fragment(g_next_fragment)) {
@@ -443,7 +437,15 @@ void ble_task(void*)
                         if (g_next_fragment == g_fragment_count) g_sent_complete = true;
                     }
                 } else if (now - g_last_send_ms >= kRetryTimeoutMs) {
-                    if (g_attempt >= kMaxAttempts) {
+                    if (g_attempt >= kMaxAttempts && g_link_mode) {
+                        // A late ACK is refused from here on. The report is sent again later with a new transport ID,
+                        // and the phone acknowledges it then without saving it twice.
+                        log_line("BLE WARN transport_id=%u not acknowledged after %u attempts, kept for later\n",
+                                 g_transport_id, g_attempt);
+                        if (g_report_not_acked) g_report_not_acked();
+                        reset_transport_state();
+                        g_next_report_ms = millis() + 1;
+                    } else if (g_attempt >= kMaxAttempts) {
                         g_stalled = true;
                         log_line("BLE WARN transport_id=%u stalled after %u attempts (a late ACK is still accepted)\n",
                                  g_transport_id, g_attempt);
@@ -464,10 +466,11 @@ void ble_task(void*)
 
 namespace {
 
-void start_ble(ReportMaker source, ReportAcked acked, bool link_mode)
+void start_ble(ReportMaker source, ReportAcked acked, ReportNotAcked not_acked, bool link_mode)
 {
     g_make_report = source;
     g_report_acked = acked;
+    g_report_not_acked = not_acked;
     g_link_mode = link_mode;
     log_line("BLE starting BLE GATT server (ESP-IDF NimBLE, %s, no pairing)\n",
              link_mode ? "the ECU's signed reports" : "signed test reports");
@@ -502,9 +505,12 @@ void start_ble(ReportMaker source, ReportAcked acked, bool link_mode)
 
 }  // namespace
 
-void start_ble_test(ReportMaker make_report) { start_ble(make_report, nullptr, false); }
+void start_ble_test(ReportMaker make_report) { start_ble(make_report, nullptr, nullptr, false); }
 
-void start_ble_link(ReportMaker next_report, ReportAcked report_acked) { start_ble(next_report, report_acked, true); }
+void start_ble_link(ReportMaker next_report, ReportAcked report_acked, ReportNotAcked report_not_acked)
+{
+    start_ble(next_report, report_acked, report_not_acked, true);
+}
 
 BleLinkStatus ble_link_status()
 {

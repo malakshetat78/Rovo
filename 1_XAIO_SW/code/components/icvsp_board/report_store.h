@@ -11,6 +11,9 @@
 // If the power goes between the ACK and the erase, the report is sent once more after the restart. The backend
 // answers "duplicate", so nothing is counted twice. If the flash fails, reports are still delivered from RAM.
 //
+// A report the phone does not accept is set aside, so it cannot block the reports behind it. It stays in the store and
+// is sent again later.
+//
 // Not thread safe: the caller locks it.
 #include <cstddef>
 #include <cstdint>
@@ -52,10 +55,15 @@ public:
     void load();
     // Saves a report. False only if the line is empty or too long. A failed flash write keeps it in RAM.
     bool add(const char* line);
-    // Copies the oldest report into out (kMaxLine bytes) and returns its ID, or 0 when there is none.
+    // Copies the oldest report that is not set aside into out (kMaxLine bytes). Returns its ID, 0 if there is none.
     uint32_t front(char* out) const;
     // The phone has the report. False if it is no longer here (expired or dropped while it was being sent).
     bool remove(uint32_t id);
+    // The phone did not accept the report: front() skips it until retry_set_aside(). False if it is no longer here.
+    bool set_aside(uint32_t id);
+    // Makes one report available again, the one set aside first, so a new report never waits behind several refused
+    // ones. False when none is set aside. After a restart all are available: this is kept in RAM only.
+    bool retry_set_aside();
     // Call about once a minute: removes expired reports and tries failed flash writes again.
     // utc_ms is the current UTC time, or 0 while it is unknown (nothing expires then).
     void maintain(int64_t utc_ms);
@@ -70,6 +78,7 @@ private:
         int64_t utc_ms = 0;
         bool pothole = false;
         bool saved = false;
+        uint32_t aside = 0;  // 0 = not set aside, otherwise grows each time, so it gives the order
         char line[kMaxLine] = {};
     };
     static constexpr size_t kHeader = 5;  // format version, then the ID (4 bytes, big endian)
@@ -84,6 +93,7 @@ private:
     Entry entries_[kCapacity];
     uint8_t record_[kHeader + kMaxLine] = {};
     uint32_t next_id_ = 1;
+    uint32_t next_aside_ = 1;
     Stats stats_;
 };
 

@@ -11,6 +11,7 @@ bool ReportStore::fill(Entry& e, uint32_t id, const char* line, size_t n) {
     e.line[n] = '\0';
     e.id = id;
     e.saved = false;
+    e.aside = 0;
     // The lines are made by our own Device, so their layout is fixed. The envelope comes after the event.
     e.pothole = std::strstr(e.line, "\"type\":\"pothole\"") != nullptr;
     e.utc_ms = 0;
@@ -84,10 +85,13 @@ size_t ReportStore::oldest(bool keep_potholes) const {
 }
 
 uint32_t ReportStore::front(char* out) const {
-    const size_t i = oldest(false);
-    if (i == kCapacity) return 0;
-    std::strcpy(out, entries_[i].line);
-    return entries_[i].id;
+    const Entry* best = nullptr;
+    for (const Entry& e : entries_) {
+        if (e.id != 0 && e.aside == 0 && (best == nullptr || e.id < best->id)) best = &e;
+    }
+    if (best == nullptr) return 0;
+    std::strcpy(out, best->line);
+    return best->id;
 }
 
 bool ReportStore::remove(uint32_t id) {
@@ -97,6 +101,25 @@ bool ReportStore::remove(uint32_t id) {
         return true;
     }
     return false;
+}
+
+bool ReportStore::set_aside(uint32_t id) {
+    for (Entry& e : entries_) {
+        if (id == 0 || e.id != id) continue;
+        e.aside = next_aside_++;
+        return true;
+    }
+    return false;
+}
+
+bool ReportStore::retry_set_aside() {
+    Entry* first = nullptr;
+    for (Entry& e : entries_) {
+        if (e.id != 0 && e.aside != 0 && (first == nullptr || e.aside < first->aside)) first = &e;
+    }
+    if (first == nullptr) return false;
+    first->aside = 0;
+    return true;
 }
 
 void ReportStore::maintain(int64_t utc_ms) {

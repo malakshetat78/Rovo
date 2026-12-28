@@ -171,6 +171,58 @@ void test_report_dropped_while_sending_does_not_delete_another_one() {
     TEST_ASSERT_EQUAL_size_t(ReportStore::kCapacity, store->size());
 }
 
+void test_report_the_phone_refuses_does_not_block_the_others() {
+    add(L("refused"));
+    add(L("b"));
+    char line[ReportStore::kMaxLine];
+    const uint32_t refused = store->front(line);
+    TEST_ASSERT_TRUE(store->set_aside(refused));
+    add(L("c"));
+    expect({L("b"), L("c")}, deliver_all());
+    TEST_ASSERT_EQUAL_size_t(1, store->size());  // kept, not deleted
+    add(L("new"));                               // detected during the pause: does not wait for the refused one
+    expect({L("new")}, deliver_all());
+    TEST_ASSERT_TRUE(store->retry_set_aside());
+    TEST_ASSERT_FALSE(store->retry_set_aside());
+    expect({L("refused")}, deliver_all());
+    TEST_ASSERT_EQUAL_size_t(0, flash->slots.size());
+}
+
+void test_refused_reports_take_turns_and_a_new_report_waits_for_one_at_most() {
+    char line[ReportStore::kMaxLine];
+    for (const char* id : {"r1", "r2", "r3"}) add(L(id));
+    for (int i = 0; i < 3; ++i) TEST_ASSERT_TRUE(store->set_aside(store->front(line)));
+    TEST_ASSERT_EQUAL_UINT32(0, store->front(line));
+    TEST_ASSERT_TRUE(store->retry_set_aside());
+    const uint32_t r1 = store->front(line);
+    TEST_ASSERT_EQUAL_STRING(L("r1").c_str(), line);
+    add(L("new"));                            // detected while r1 is being sent
+    TEST_ASSERT_TRUE(store->set_aside(r1));   // refused again
+    expect({L("new")}, deliver_all());        // before r2 and r3
+    for (const char* id : {"r2", "r3", "r1"}) {
+        TEST_ASSERT_TRUE(store->retry_set_aside());
+        expect({L(id)}, deliver_all());
+    }
+    TEST_ASSERT_FALSE(store->retry_set_aside());
+}
+
+void test_report_set_aside_survives_a_restart_and_still_expires() {
+    add(L("a", "pothole", kNow - 47 * kHour - 1));
+    add(L("b"));
+    char line[ReportStore::kMaxLine];
+    const uint32_t a = store->front(line);
+    TEST_ASSERT_TRUE(store->set_aside(a));
+    restart();
+    TEST_ASSERT_EQUAL_UINT32(a, store->front(line));  // offered again, in the original order
+    TEST_ASSERT_TRUE(store->set_aside(a));
+    store->maintain(kNow);
+    TEST_ASSERT_EQUAL_UINT32(1, store->stats().expired);
+    TEST_ASSERT_FALSE(store->set_aside(a));  // no longer here
+    TEST_ASSERT_FALSE(store->set_aside(0));
+    add(L("c"));  // takes the slot of the expired report, and is not set aside itself
+    expect({L("b"), L("c")}, deliver_all());
+}
+
 void test_failed_flash_write_is_delivered_from_ram_and_tried_again() {
     flash->fail_write = true;
     add(L("a"));
@@ -232,6 +284,9 @@ int main(int, char**) {
     RUN_TEST(test_expired_reports_are_removed_and_counted);
     RUN_TEST(test_full_store_drops_the_oldest_speed_bump_before_any_pothole);
     RUN_TEST(test_report_dropped_while_sending_does_not_delete_another_one);
+    RUN_TEST(test_report_the_phone_refuses_does_not_block_the_others);
+    RUN_TEST(test_refused_reports_take_turns_and_a_new_report_waits_for_one_at_most);
+    RUN_TEST(test_report_set_aside_survives_a_restart_and_still_expires);
     RUN_TEST(test_failed_flash_write_is_delivered_from_ram_and_tried_again);
     RUN_TEST(test_store_without_flash_works_from_ram);
     RUN_TEST(test_unreadable_records_are_skipped_and_their_slots_used_again);

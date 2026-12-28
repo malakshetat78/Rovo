@@ -75,6 +75,9 @@ QueueHandle_t g_store_q = nullptr;
 SemaphoreHandle_t g_store_lock = nullptr;
 ReportStore* g_store = nullptr;  // used under g_store_lock
 uint32_t g_sending_id = 0;       // the stored report the BLE task is sending (BLE task only)
+uint32_t g_set_aside_ms = 0;     // when the phone last did not accept a report (BLE task only)
+bool g_sending_retry = false;    // that report was set aside before (BLE task only)
+bool g_retry_now = false;        // the phone took such a report: try the next one without a pause (BLE task only)
 QueueHandle_t g_wifi_q = nullptr;
 std::atomic<bool> g_clock_set{false};  // system clock set from GNSS (needed for HTTPS certificate dates)
 std::atomic<uint32_t> g_signed{0}, g_store_missed{0}, g_wifi_dropped{0};
@@ -118,6 +121,14 @@ std::string next_ble_report()  // called by the BLE task; empty = nothing waitin
     static Line l;
     StoreLock lock;
     g_sending_id = g_store->front(l.s);
+    g_sending_retry = false;
+    // Only reports the phone did not accept are left: after a pause, offer one of them again. A new report waits for
+    // that one at most.
+    if (g_sending_id == 0 && (g_retry_now || now_ms() - g_set_aside_ms >= CONFIG_ICVSP_BLE_STALL_RETRY_MS) &&
+        g_store->retry_set_aside()) {
+        g_sending_id = g_store->front(l.s);
+        g_sending_retry = true;
+    }
     return g_sending_id ? std::string(l.s) : std::string();
 }
 
@@ -126,6 +137,16 @@ void ble_report_acked()  // called by the BLE task: the phone has saved the repo
     StoreLock lock;
     g_store->remove(g_sending_id);
     g_sending_id = 0;
+    if (g_sending_retry) g_retry_now = true;
+}
+
+void ble_report_not_acked()  // called by the BLE task: keep the report, send the others first
+{
+    StoreLock lock;
+    g_store->set_aside(g_sending_id);
+    g_sending_id = 0;
+    g_set_aside_ms = now_ms();
+    g_retry_now = false;
 }
 
 int64_t utc_now_ms()  // 0 until GNSS has set the clock
@@ -344,7 +365,8 @@ void app_task(void* arg)
                         " missed=%" PRIu32 " flash_errors=%" PRIu32 " | WIFI %s stored=%" PRIu32
                         " refused=%" PRIu32 " send_fail=%" PRIu32 " not_registered=%" PRIu32 " queued=%" PRIu32
                         " dropped=%" PRIu32 " | signed=%" PRIu32 " | RAM internal=%u min=%u block=%u psram=%u"
-                        " | stack app=%" PRIu32 " store=%" PRIu32 " cam=%" PRIu32 " net=%" PRIu32 " | worst_loop=%" PRIu32 "us\n",
+                        " | stack app=%" PRIu32 " store=%" PRIu32 " cam=%" PRIu32 " net=%" PRIu32
+                        " | worst_loop=%" PRIu32 "us\n",
                         now / 1000, imu.connected() ? "ok" : "LOST", (samples - last_samples) * 1000 / kStatusEveryMs,
                         (used - last_used) * 1000 / kStatusEveryMs, imu.gaps(), imu.clipped(), imu.lost_count(),
                         uart.bytes(), gnss.stats().sentences, static_cast<unsigned>(gnss.satellites()), gnss.fix_quality(),
@@ -406,7 +428,7 @@ extern "C" void app_main(void)
     std::printf("ECU device=%s boot_id=%" PRIu32 " key=%s public_key=%s\n", device_id, boot_id, to_string(ks), pk);
 
     start_store();
-    start_ble_link(next_ble_report, ble_report_acked);
+    start_ble_link(next_ble_report, ble_report_acked, ble_report_not_acked);
 
     if (kWifiEnabled) {
         g_wifi_q = xQueueCreateWithCaps(kWifiQueueDepth, sizeof(Line), MALLOC_CAP_SPIRAM);
