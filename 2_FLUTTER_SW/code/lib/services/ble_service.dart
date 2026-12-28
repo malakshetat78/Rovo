@@ -28,6 +28,18 @@ class EcuWarning {
   final String detectedAt;
   final bool hasPosition;
 
+  /// A report is shown as a live warning only if it was detected this
+  /// recently (either way, to allow for a small clock difference between the
+  /// ECU's GNSS time and the phone). Older reports, for example a backlog the
+  /// ECU kept while the phone was away, are saved and uploaded silently.
+  static const freshFor = Duration(seconds: 60);
+
+  bool isFresh(DateTime now) {
+    final detected = DateTime.tryParse(detectedAt);
+    if (detected == null) return false;
+    return now.difference(detected).abs() <= freshFor;
+  }
+
   /// Reads the event inside a signed report line (the bytes are not changed).
   static EcuWarning? fromReport(Uint8List bytes) {
     try {
@@ -76,13 +88,29 @@ class BleService extends ChangeNotifier {
   Stream<EcuWarning> get warnings => _warnings.stream;
 
   late final BleDeliveryProcessor _processor = BleDeliveryProcessor(
-    // enqueue saves the exact bytes; false means this event is already saved.
-    persist: (bytes) async => await ReportQueue.instance.enqueue(bytes)
-        ? StoreOutcome.stored
-        : StoreOutcome.alreadyStored,
+    // Saves the exact bytes. A conflict (same event_id, different bytes) is
+    // not saved, so it must not be ACKed: the ECU keeps its copy.
+    // The ECU keeps resending it; that is wanted, because a conflict means
+    // an event_id was reused (an ECU bug) and must be visible, not dropped.
+    persist: (bytes) async {
+      switch (await ReportQueue.instance.store(bytes)) {
+        case EnqueueResult.stored:
+          return StoreOutcome.stored;
+        case EnqueueResult.duplicate:
+          return StoreOutcome.alreadyStored;
+        case EnqueueResult.conflict:
+          lastProblem =
+              'The ECU sent a different report with an event ID that is '
+              'already saved. It was not acknowledged.';
+          notifyListeners();
+          return StoreOutcome.conflict;
+      }
+    },
     onStored: (bytes) {
       final warning = EcuWarning.fromReport(bytes);
-      if (warning != null) _warnings.add(warning);
+      if (warning != null && warning.isFresh(DateTime.now())) {
+        _warnings.add(warning);
+      }
     },
     ack: (id) async {
       final characteristic = _ack;
@@ -112,6 +140,12 @@ class BleService extends ChangeNotifier {
 
   Future<void> connect() async {
     if (connecting || connected) return;
+    // Leftovers from a link that dropped by itself must not stay subscribed.
+    if (_device != null ||
+        _dataSubscription != null ||
+        _connectionSubscription != null) {
+      await disconnect();
+    }
     connecting = true;
     lastProblem = null;
     notifyListeners();
@@ -147,13 +181,16 @@ class BleService extends ChangeNotifier {
       await _connectWithRetry(device);
       _connectionSubscription = device.connectionState.listen((state) {
         if (state == BluetoothConnectionState.disconnected) {
-          connected = false;
-          _ack = null;
-          _processor.reset();
-          notifyListeners();
+          // The link dropped by itself: clean up exactly like a manual
+          // disconnect, so the next connect does not add a second set of
+          // listeners that would handle every fragment twice.
+          unawaited(disconnect());
         }
       });
       final services = await device.discoverServices();
+      if (!identical(_device, device)) {
+        throw StateError('The ECU disconnected during setup');
+      }
       final service = services.where((s) => s.uuid == serviceId).firstOrNull;
       if (service == null) throw StateError('ICVSP service not found');
       final data = service.characteristics

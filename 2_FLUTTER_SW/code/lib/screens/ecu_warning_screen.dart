@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -10,9 +11,29 @@ import '../services/ble_service.dart';
 /// Works with no Internet: nothing here waits for the backend. It says the
 /// device detected it, not that the hazard is confirmed.
 class EcuWarningScreen extends StatefulWidget {
-  const EcuWarningScreen({super.key, required this.warning});
+  const EcuWarningScreen({super.key, required this.warning, this.playAlert});
 
   final EcuWarning warning;
+
+  /// Plays the warning sound. Defaults to the bundled alert; tests pass a
+  /// stub. `SystemSound.play(SystemSoundType.alert)` is NOT used: Flutter
+  /// ignores it on Android and iOS, so the driver would hear nothing.
+  final Future<void> Function()? playAlert;
+
+  static const alertAsset = 'sounds/hazard_alert.wav';
+
+  static Future<void> playBundledAlert() async {
+    final player = AudioPlayer();
+    try {
+      await player.setReleaseMode(ReleaseMode.release);
+      await player.setVolume(1);
+      unawaited(player.onPlayerComplete.first.then((_) => player.dispose()));
+      await player.play(AssetSource(alertAsset));
+    } on Object catch (error) {
+      debugPrint('Hazard alert sound failed: $error');
+      await player.dispose();
+    }
+  }
 
   static String titleFor(String type) => switch (type) {
     'pothole' => 'Pothole',
@@ -33,11 +54,22 @@ class _EcuWarningScreenState extends State<EcuWarningScreen> {
   @override
   void initState() {
     super.initState();
-    unawaited(SystemSound.play(SystemSoundType.alert));
+    unawaited((widget.playAlert ?? EcuWarningScreen.playBundledAlert)());
     unawaited(HapticFeedback.heavyImpact());
-    _timer = Timer(_closeAfter, () {
-      if (mounted) Navigator.maybePop(context);
-    });
+    _timer = Timer(_closeAfter, _closeThisWarning);
+  }
+
+  /// Closes THIS warning only. Navigator.maybePop would close whatever is on
+  /// top, for example a newer warning pushed over this one.
+  void _closeThisWarning() {
+    if (!mounted) return;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    if (route.isCurrent) {
+      Navigator.of(context).pop();
+    } else {
+      Navigator.of(context).removeRoute(route);
+    }
   }
 
   @override

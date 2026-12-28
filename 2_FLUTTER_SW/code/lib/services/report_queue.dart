@@ -27,6 +27,20 @@ class ReportSummary {
   final String? lastResult;
 }
 
+/// What [ReportQueue.store] did with a signed report line.
+enum EnqueueResult {
+  /// Saved as a new report.
+  stored,
+
+  /// The same report (same device_id, event_id and bytes) is already saved,
+  /// or was already finished.
+  duplicate,
+
+  /// A still-queued report has the same device_id and event_id but different
+  /// bytes. The new line is NOT saved; the conflict is logged on the old row.
+  conflict,
+}
+
 class ReportQueue extends ChangeNotifier {
   ReportQueue({this._databasePath});
 
@@ -76,7 +90,12 @@ class ReportQueue extends ChangeNotifier {
 
   /// Stores the signed line exactly as received. The JSON is read only to
   /// fill the columns; the stored bytes are never rebuilt from it.
-  Future<bool> enqueue(Uint8List line) async {
+  Future<bool> enqueue(Uint8List line) async =>
+      await store(line) == EnqueueResult.stored;
+
+  /// Like [enqueue], but tells a duplicate apart from a conflict, so a BLE
+  /// sender is never told that a report it is still holding was saved.
+  Future<EnqueueResult> store(Uint8List line) async {
     final envelope = jsonDecode(utf8.decode(line));
 
     if (envelope is! Map<String, dynamic>) {
@@ -107,7 +126,7 @@ class ReportQueue extends ChangeNotifier {
     final expiresAt = DateTime.parse(detectedAt).add(lifetime);
     final db = await _db;
 
-    final insertedId = await db.transaction<int>((txn) async {
+    final result = await db.transaction<EnqueueResult>((txn) async {
       final stored = await txn.query(
         'reports',
         columns: ['id', 'line', 'state'],
@@ -133,9 +152,10 @@ class ReportQueue extends ChangeNotifier {
             'WHERE id = ?',
             ['event_id_conflict', row['id'] as int],
           );
+          return EnqueueResult.conflict;
         }
 
-        return 0;
+        return EnqueueResult.duplicate;
       }
 
       final queued =
@@ -160,7 +180,7 @@ class ReportQueue extends ChangeNotifier {
         );
       }
 
-      return txn.insert('reports', {
+      final insertedId = await txn.insert('reports', {
         'device_id': deviceId,
         'event_id': eventId,
         'type': type,
@@ -169,10 +189,11 @@ class ReportQueue extends ChangeNotifier {
         'created_at': DateTime.now().millisecondsSinceEpoch,
         'expires_at': expiresAt.millisecondsSinceEpoch,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      return insertedId > 0 ? EnqueueResult.stored : EnqueueResult.duplicate;
     });
 
     notifyListeners();
-    return insertedId > 0;
+    return result;
   }
 
   bool _bytesEqual(Uint8List a, Uint8List b) {

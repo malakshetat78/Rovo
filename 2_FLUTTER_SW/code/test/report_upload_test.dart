@@ -260,7 +260,7 @@ void main() {
         detectedAt: DateTime.now().toUtc().add(const Duration(minutes: 1)),
       );
 
-      expect(await queue.enqueue(conflicting), isFalse);
+      expect(await queue.store(conflicting), EnqueueResult.conflict);
 
       final report = (await queue.recent()).single;
 
@@ -286,7 +286,7 @@ void main() {
       await uploader.run();
 
       // The device resends because it never saw the server's reply.
-      expect(await queue.enqueue(line), isFalse);
+      expect(await queue.store(line), EnqueueResult.duplicate);
 
       final report = (await queue.recent()).single;
 

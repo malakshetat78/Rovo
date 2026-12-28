@@ -21,6 +21,7 @@ dependencies:
   flutter_map: ^8.3.2
   latlong2: ^0.10.1
   flutter_blue_plus: 1.36.8
+  audioplayers: 6.8.1
 
 dev_dependencies:
   flutter_test:
@@ -35,6 +36,7 @@ flutter:
 
   assets:
     - assets/images/rovo_logo.jpeg
+    - assets/sounds/hazard_alert.wav
 
 flutter_launcher_icons:
   android: true
