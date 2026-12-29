@@ -4,12 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_colors.dart';
+import '../services/alert_sound.dart';
 import '../services/hazard_alert_service.dart';
 
 class AlertScreen extends StatefulWidget {
-  const AlertScreen({super.key, required this.hazard});
+  const AlertScreen({super.key, required this.hazard, this.playAlert});
 
   final HazardAhead hazard;
+
+  /// Defaults to the bundled alert; tests pass a stub.
+  final Future<void> Function()? playAlert;
 
   @override
   State<AlertScreen> createState() => _AlertScreenState();
@@ -24,7 +28,7 @@ class _AlertScreenState extends State<AlertScreen> {
   @override
   void initState() {
     super.initState();
-    unawaited(SystemSound.play(SystemSoundType.alert));
+    unawaited((widget.playAlert ?? AlertSound.play)());
     unawaited(HapticFeedback.heavyImpact());
     _timer = Timer(_closeAfter, () {
       if (mounted) Navigator.maybePop(context);

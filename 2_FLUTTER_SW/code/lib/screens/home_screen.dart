@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/app_colors.dart';
+import '../services/alert_sound.dart';
 import '../services/beacon_service.dart';
 import '../services/hazard_alert_service.dart';
 import 'live_map.dart';
@@ -46,6 +49,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final hazard = _alerts.takeAlert();
 
     if (hazard == null) return;
+
+    if (AlertSound.screenHidden) {
+      unawaited(AlertSound.play()); // it is in the history for later
+      return _showNextAlert();
+    }
 
     _showingAlert = true;
     await Navigator.push(

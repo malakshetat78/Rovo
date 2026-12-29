@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_colors.dart';
+import '../services/alert_sound.dart';
 import '../services/ble_service.dart';
 
 /// Local warning for a hazard the user's own ECU reported over Bluetooth.
@@ -16,24 +16,8 @@ class EcuWarningScreen extends StatefulWidget {
   final EcuWarning warning;
 
   /// Plays the warning sound. Defaults to the bundled alert; tests pass a
-  /// stub. `SystemSound.play(SystemSoundType.alert)` is NOT used: Flutter
-  /// ignores it on Android and iOS, so the driver would hear nothing.
+  /// stub.
   final Future<void> Function()? playAlert;
-
-  static const alertAsset = 'sounds/hazard_alert.wav';
-
-  static Future<void> playBundledAlert() async {
-    final player = AudioPlayer();
-    try {
-      await player.setReleaseMode(ReleaseMode.release);
-      await player.setVolume(1);
-      unawaited(player.onPlayerComplete.first.then((_) => player.dispose()));
-      await player.play(AssetSource(alertAsset));
-    } on Object catch (error) {
-      debugPrint('Hazard alert sound failed: $error');
-      await player.dispose();
-    }
-  }
 
   static String titleFor(String type) => switch (type) {
     'pothole' => 'Pothole',
@@ -54,7 +38,7 @@ class _EcuWarningScreenState extends State<EcuWarningScreen> {
   @override
   void initState() {
     super.initState();
-    unawaited((widget.playAlert ?? EcuWarningScreen.playBundledAlert)());
+    unawaited((widget.playAlert ?? AlertSound.play)());
     unawaited(HapticFeedback.heavyImpact());
     _timer = Timer(_closeAfter, _closeThisWarning);
   }

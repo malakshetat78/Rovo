@@ -18,10 +18,14 @@ HazardAhead hazard(String basis) {
   );
 }
 
+Future<void> noSound() async {}
+
 void main() {
   testWidgets('without a route it says Ahead, not a distance', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(home: AlertScreen(hazard: hazard('straight_line'))),
+      MaterialApp(
+        home: AlertScreen(hazard: hazard('straight_line'), playAlert: noSound),
+      ),
     );
 
     expect(find.text('Pothole ahead'), findsOneWidget);
@@ -33,16 +37,17 @@ void main() {
 
   testWidgets('with a route it gives the distance', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(home: AlertScreen(hazard: hazard('route'))),
+      MaterialApp(
+        home: AlertScreen(hazard: hazard('route'), playAlert: noSound),
+      ),
     );
 
     expect(find.text('450 m'), findsOneWidget);
     await tester.pumpAndSettle(const Duration(seconds: 11));
   });
 
-  testWidgets('closes by itself so the driver need not touch it', (
-    tester,
-  ) async {
+  testWidgets('sounds once and closes by itself', (tester) async {
+    var sounds = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
@@ -50,7 +55,10 @@ void main() {
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => AlertScreen(hazard: hazard('route')),
+                builder: (_) => AlertScreen(
+                  hazard: hazard('route'),
+                  playAlert: () async => sounds++,
+                ),
               ),
             ),
             child: const Text('open'),
@@ -61,6 +69,7 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(find.text('Pothole ahead'), findsOneWidget);
+    expect(sounds, 1);
 
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpAndSettle();
