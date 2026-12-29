@@ -9,10 +9,13 @@ import 'screens/forgot_password_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/new_password_screen.dart';
 import 'screens/welcome_screen.dart';
+import 'services/alert_sound.dart';
+import 'services/background_service.dart';
 import 'services/beacon_queue.dart';
 import 'services/beacon_service.dart';
 import 'services/ble_service.dart';
 import 'services/device_service.dart';
+import 'services/hazard_alert_service.dart';
 import 'services/report_queue.dart';
 import 'services/report_uploader.dart';
 import 'services/reset_link.dart';
@@ -33,9 +36,18 @@ Future<void> main() async {
   ReportUploader.beacons.kick();
 
   // A hazard from the user's own ECU over Bluetooth: warn at once, no Internet needed.
-  BleService.instance.warnings.listen(
-    (warning) => _open(EcuWarningScreen(warning: warning)),
-  );
+  BleService.instance.warnings.listen((warning) {
+    if (AlertSound.screenHidden) {
+      unawaited(AlertSound.play());
+    } else {
+      _open(EcuWarningScreen(warning: warning));
+    }
+  });
+
+  BackgroundService(
+    link: () => BleService.instance.active,
+    trip: () => HazardAlertService.instance.isActive,
+  ).watch(Listenable.merge([BleService.instance, HazardAlertService.instance]));
 
   unawaited(BleService.instance.resume());
 
