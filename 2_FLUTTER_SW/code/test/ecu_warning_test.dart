@@ -62,8 +62,11 @@ void main() {
       ),
     );
     expect(find.text('Pothole detected'), findsOneWidget);
-    expect(find.textContaining('Not confirmed yet'), findsOneWidget);
-    expect(find.text('No position with this report'), findsOneWidget);
+    expect(
+      find.textContaining('Not confirmed by other drivers yet'),
+      findsOneWidget,
+    );
+    expect(find.text('The exact place is not known'), findsOneWidget);
     expect(sounds, 1);
     await tester.pump(const Duration(seconds: 11)); // closes by itself
   });

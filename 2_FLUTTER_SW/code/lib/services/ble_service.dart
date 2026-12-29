@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'beacon_queue.dart';
 import 'ble_delivery_processor.dart';
 import 'ble_link_keeper.dart';
+import 'ble_problem.dart';
 import 'device_message.dart';
 import 'report_queue.dart';
 import 'report_uploader.dart';
@@ -103,14 +104,14 @@ class BleService extends ChangeNotifier {
         beacons: BeaconQueue.instance,
       );
       if (outcome == StoreOutcome.conflict) {
-        lastProblem =
-            'The ECU sent a different message with an ID that is '
-            'already saved. It was not acknowledged.';
+        debugPrint('BLE conflict: different message with a saved ID, no ACK');
+        lastProblem = _notReceived;
         notifyListeners();
       }
       return outcome;
     },
     onStored: (bytes) {
+      lastProblem = null; // the device's messages arrive again
       if (BeaconQueue.isBatch(bytes)) return;
       reportsReceived++;
       final warning = EcuWarning.fromReport(bytes);
@@ -152,6 +153,12 @@ class BleService extends ChangeNotifier {
   int reportsReceived = 0;
   String? lastProblem;
 
+  /// The driver refused a permission: the screen offers the phone settings.
+  bool needsPermission = false;
+
+  static const _notReceived =
+      'A warning did not arrive. Move closer to the car device.';
+
   /// True while the app keeps the link: connected, or trying again.
   bool get active => _keeper.wanted;
 
@@ -159,6 +166,8 @@ class BleService extends ChangeNotifier {
   Future<void> connect() async {
     if (active) return;
     _ecuId = null;
+    lastProblem = null;
+    needsPermission = false;
     await _keeper.start();
   }
 
@@ -175,6 +184,7 @@ class BleService extends ChangeNotifier {
   Future<void> disconnect() async {
     _keeper.stop();
     lastProblem = null;
+    needsPermission = false;
     final preferences = await SharedPreferences.getInstance();
     await preferences.remove(_savedIdKey);
     await _closeLink();
@@ -192,12 +202,15 @@ class BleService extends ChangeNotifier {
     notifyListeners();
     try {
       if (!await FlutterBluePlus.isSupported) {
-        throw StateError('BLE is not available on this phone');
+        throw BleProblem.notSupported;
       }
       await FlutterBluePlus.adapterState
           .where((state) => state == BluetoothAdapterState.on)
           .first
-          .timeout(const Duration(seconds: 12));
+          .timeout(
+            const Duration(seconds: 12),
+            onTimeout: () => throw BleProblem.bluetoothOff,
+          );
 
       final found = _found = Completer<BluetoothDevice>();
       found.future.ignore(); // the user may stop before it is awaited
@@ -216,7 +229,10 @@ class BleService extends ChangeNotifier {
         withServices: [serviceId],
         timeout: const Duration(seconds: 12),
       );
-      final device = await found.future.timeout(const Duration(seconds: 13));
+      final device = await found.future.timeout(
+        const Duration(seconds: 13),
+        onTimeout: () => throw BleProblem.notFound,
+      );
       await FlutterBluePlus.stopScan();
       await _scanSubscription?.cancel();
       _scanSubscription = null;
@@ -254,7 +270,8 @@ class BleService extends ChangeNotifier {
         _serial = _serial
             .then((_) => _handleFragment(Uint8List.fromList(value)))
             .catchError((Object error, StackTrace stack) {
-              lastProblem = 'BLE report rejected: $error';
+              debugPrint('BLE report rejected: $error');
+              lastProblem = _notReceived;
               notifyListeners();
             });
       });
@@ -268,7 +285,13 @@ class BleService extends ChangeNotifier {
       final preferences = await SharedPreferences.getInstance();
       if (active) await preferences.setString(_savedIdKey, _ecuId!);
     } catch (error) {
-      if (active) lastProblem = 'Bluetooth connection failed: $error';
+      debugPrint('BLE connection failed: $error');
+      if (active) {
+        final problem = BleProblem.from(error);
+        lastProblem = problem.message;
+        needsPermission = problem.needsPermission;
+        if (!problem.retry) _keeper.stop();
+      }
       await _closeLink();
     } finally {
       _found = null;
@@ -305,7 +328,8 @@ class BleService extends ChangeNotifier {
       await _processor.accept(frame);
     } on Object catch (error) {
       // Never ACK invalid fragments or failed SQLite writes.
-      lastProblem = 'BLE report was not acknowledged: $error';
+      debugPrint('BLE report was not acknowledged: $error');
+      lastProblem = _notReceived;
       notifyListeners();
     }
   }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../core/app_colors.dart';
 import '../services/beacon_queue.dart';
@@ -199,10 +200,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 children: [
                   Text(
                     _ble.connected
-                        ? 'ECU connected by Bluetooth (${_ble.reportsReceived} reports received)'
+                        ? 'Connected to your car device · '
+                              'Warnings received: ${_ble.reportsReceived}'
                         : _ble.active
-                        ? 'Searching for the ECU…'
-                        : 'ECU not connected by Bluetooth',
+                        ? 'Looking for your car device…'
+                        : 'Not connected to your car device',
                     textAlign: TextAlign.center,
                   ),
                   if (_ble.lastProblem != null)
@@ -210,6 +212,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
                       _ble.lastProblem!,
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: AppColors.coral),
+                    ),
+                  if (_ble.needsPermission)
+                    const TextButton(
+                      key: Key('open-settings'),
+                      onPressed: Geolocator.openAppSettings,
+                      child: Text('Open settings'),
                     ),
                   if (BeaconQueue.instance.lastProblem != null)
                     Text(
@@ -223,14 +231,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
                     onPressed: _ble.active ? _ble.disconnect : _ble.connect,
                     child: Text(
                       _ble.connected
-                          ? 'Disconnect ECU'
+                          ? 'Disconnect'
                           : _ble.active
-                          ? 'Stop searching'
-                          : 'Connect ECU by Bluetooth',
+                          ? 'Stop looking'
+                          : 'Connect car device',
                     ),
                   ),
                   const Text(
-                    'Bench link: no pairing or owner check yet.',
+                    'Test version: it may connect to another car device nearby.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Color(0xFF65758A), fontSize: 12),
                   ),

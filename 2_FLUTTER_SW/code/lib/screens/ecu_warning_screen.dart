@@ -79,7 +79,7 @@ class _EcuWarningScreenState extends State<EcuWarningScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    'YOUR DEVICE',
+                    'YOUR CAR DEVICE',
                     style: TextStyle(
                       color: AppColors.cream,
                       fontSize: 15,
@@ -120,7 +120,8 @@ class _EcuWarningScreenState extends State<EcuWarningScreen> {
                       borderRadius: BorderRadius.circular(24),
                     ),
                     child: Text(
-                      'Detected by your device$severity. Not confirmed yet.',
+                      'Detected by your car device$severity. '
+                      'Not confirmed by other drivers yet.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: AppColors.navy,
@@ -131,7 +132,7 @@ class _EcuWarningScreenState extends State<EcuWarningScreen> {
                   if (!w.hasPosition) ...[
                     const SizedBox(height: 12),
                     const Text(
-                      'No position with this report',
+                      'The exact place is not known',
                       style: TextStyle(color: Color(0xFF9AA8BA), fontSize: 13),
                     ),
                   ],

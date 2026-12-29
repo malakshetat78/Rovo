@@ -153,7 +153,8 @@ void main() {
     sender.dispose();
 
     expect(await queue.nextQueued(), isNotNull);
-    expect(queue.lastProblem, contains('HTTP 503'));
+    expect(queue.lastProblem, contains('not shared yet'));
+    expect(queue.lastProblem, isNot(contains('503'))); // for the log only
     expect(queue.deviceSends('car-a'), isFalse);
   });
 
@@ -162,7 +163,8 @@ void main() {
     await uploader(401).run();
 
     expect(await queue.nextQueued(), isNull);
-    expect(queue.lastProblem, contains('bad_signature'));
+    expect(queue.lastProblem, contains('not shared'));
+    expect(queue.lastProblem, isNot(contains('bad_signature')));
     expect(queue.deviceSends('car-a'), isFalse);
   });
 

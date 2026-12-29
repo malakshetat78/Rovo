@@ -174,13 +174,17 @@ class BeaconQueue extends ChangeNotifier implements SignedQueue {
     final db = await _db;
 
     await db.delete('batches', where: 'id = ?', whereArgs: [id]);
-    lastProblem = 'The server refused positions from the device: $result';
+    debugPrint('Device positions refused: $result');
+    lastProblem = 'Position not shared. Check your car device is linked.';
     await _refresh();
   }
 
   @override
   Future<void> recordFailure(int id, String result) async {
-    lastProblem = 'Positions from the device are waiting: $result';
+    debugPrint('Device positions waiting: $result');
+    lastProblem = result == 'no connection'
+        ? 'Position not shared yet. Check your internet.'
+        : 'Position not shared yet. ROVO will try again.';
     notifyListeners();
   }
 

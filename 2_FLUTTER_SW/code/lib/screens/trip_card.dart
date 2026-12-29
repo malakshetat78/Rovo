@@ -19,7 +19,7 @@ class TripCard extends StatelessWidget {
     switch (beacons.status) {
       case TripStatus.active:
         if (beacons.deviceSends) {
-          return 'Road alerts on · Your device sends its position.';
+          return 'Road alerts on · Your car device shares your position.';
         }
 
         return beacons.lastProblem ??
