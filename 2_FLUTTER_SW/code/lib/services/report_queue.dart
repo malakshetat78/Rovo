@@ -4,12 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
-class QueuedReport {
-  const QueuedReport({required this.id, required this.line});
+import 'signed_queue.dart';
 
-  final int id;
-  final Uint8List line;
-}
+export 'signed_queue.dart' show EnqueueResult;
 
 class ReportSummary {
   const ReportSummary({
@@ -27,7 +24,7 @@ class ReportSummary {
   final String? lastResult;
 }
 
-class ReportQueue extends ChangeNotifier {
+class ReportQueue extends ChangeNotifier implements SignedQueue {
   ReportQueue({this._databasePath});
 
   static final ReportQueue instance = ReportQueue();
@@ -76,7 +73,12 @@ class ReportQueue extends ChangeNotifier {
 
   /// Stores the signed line exactly as received. The JSON is read only to
   /// fill the columns; the stored bytes are never rebuilt from it.
-  Future<bool> enqueue(Uint8List line) async {
+  Future<bool> enqueue(Uint8List line) async =>
+      await store(line) == EnqueueResult.stored;
+
+  /// Like [enqueue], but tells a duplicate apart from a conflict, so a BLE
+  /// sender is never told that a report it is still holding was saved.
+  Future<EnqueueResult> store(Uint8List line) async {
     final envelope = jsonDecode(utf8.decode(line));
 
     if (envelope is! Map<String, dynamic>) {
@@ -107,7 +109,7 @@ class ReportQueue extends ChangeNotifier {
     final expiresAt = DateTime.parse(detectedAt).add(lifetime);
     final db = await _db;
 
-    final insertedId = await db.transaction<int>((txn) async {
+    final result = await db.transaction<EnqueueResult>((txn) async {
       final stored = await txn.query(
         'reports',
         columns: ['id', 'line', 'state'],
@@ -133,9 +135,10 @@ class ReportQueue extends ChangeNotifier {
             'WHERE id = ?',
             ['event_id_conflict', row['id'] as int],
           );
+          return EnqueueResult.conflict;
         }
 
-        return 0;
+        return EnqueueResult.duplicate;
       }
 
       final queued =
@@ -160,7 +163,7 @@ class ReportQueue extends ChangeNotifier {
         );
       }
 
-      return txn.insert('reports', {
+      final insertedId = await txn.insert('reports', {
         'device_id': deviceId,
         'event_id': eventId,
         'type': type,
@@ -169,10 +172,11 @@ class ReportQueue extends ChangeNotifier {
         'created_at': DateTime.now().millisecondsSinceEpoch,
         'expires_at': expiresAt.millisecondsSinceEpoch,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      return insertedId > 0 ? EnqueueResult.stored : EnqueueResult.duplicate;
     });
 
     notifyListeners();
-    return insertedId > 0;
+    return result;
   }
 
   bool _bytesEqual(Uint8List a, Uint8List b) {
@@ -186,7 +190,8 @@ class ReportQueue extends ChangeNotifier {
     return true;
   }
 
-  Future<QueuedReport?> nextQueued() async {
+  @override
+  Future<QueuedLine?> nextQueued() async {
     final db = await _db;
     final rows = await db.query(
       'reports',
@@ -199,16 +204,18 @@ class ReportQueue extends ChangeNotifier {
 
     if (rows.isEmpty) return null;
 
-    return QueuedReport(
+    return QueuedLine(
       id: rows.first['id'] as int,
       line: rows.first['line'] as Uint8List,
     );
   }
 
+  @override
   Future<void> markSent(int id, String result) {
     return _finish(id, stateSent, result);
   }
 
+  @override
   Future<void> markRejected(int id, String result) {
     return _finish(id, stateRejected, result);
   }
@@ -226,6 +233,7 @@ class ReportQueue extends ChangeNotifier {
     notifyListeners();
   }
 
+  @override
   Future<void> recordFailure(int id, String result) async {
     final db = await _db;
 
@@ -238,6 +246,7 @@ class ReportQueue extends ChangeNotifier {
     notifyListeners();
   }
 
+  @override
   Future<void> cleanUp() async {
     final db = await _db;
     final now = DateTime.now();

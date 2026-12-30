@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../core/app_colors.dart';
+import '../services/beacon_queue.dart';
+import '../services/ble_service.dart';
 import '../services/device_service.dart';
 
 class DevicesScreen extends StatefulWidget {
@@ -15,6 +18,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
   final _deviceIdController = TextEditingController();
   final _codeController = TextEditingController();
   final DeviceService _service = DeviceService.instance;
+  final BleService _ble = BleService.instance;
 
   bool _linking = false;
   String? _error;
@@ -190,10 +194,56 @@ class _DevicesScreenState extends State<DevicesScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            const Text(
-              'Bluetooth connection is not active yet.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Color(0xFF65758A), fontSize: 12),
+            ListenableBuilder(
+              listenable: Listenable.merge([_ble, BeaconQueue.instance]),
+              builder: (context, _) => Column(
+                children: [
+                  Text(
+                    _ble.connected
+                        ? 'Connected to your car device · '
+                              'Warnings received: ${_ble.reportsReceived}'
+                        : _ble.active
+                        ? 'Looking for your car device…'
+                        : 'Not connected to your car device',
+                    textAlign: TextAlign.center,
+                  ),
+                  if (_ble.lastProblem != null)
+                    Text(
+                      _ble.lastProblem!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppColors.coral),
+                    ),
+                  if (_ble.needsPermission)
+                    const TextButton(
+                      key: Key('open-settings'),
+                      onPressed: Geolocator.openAppSettings,
+                      child: Text('Open settings'),
+                    ),
+                  if (BeaconQueue.instance.lastProblem != null)
+                    Text(
+                      BeaconQueue.instance.lastProblem!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppColors.coral),
+                    ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    key: const Key('ble-connect'),
+                    onPressed: _ble.active ? _ble.disconnect : _ble.connect,
+                    child: Text(
+                      _ble.connected
+                          ? 'Disconnect'
+                          : _ble.active
+                          ? 'Stop looking'
+                          : 'Connect car device',
+                    ),
+                  ),
+                  const Text(
+                    'Test version: it may connect to another car device nearby.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Color(0xFF65758A), fontSize: 12),
+                  ),
+                ],
+              ),
             ),
           ],
         );

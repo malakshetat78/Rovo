@@ -6,6 +6,8 @@
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>ROVO connects to your road-hazard detection device to receive signed reports.</string>
 	<key>CFBundleDisplayName</key>
 	<string>Rovo Mobile</string>
 	<key>CFBundleExecutable</key>

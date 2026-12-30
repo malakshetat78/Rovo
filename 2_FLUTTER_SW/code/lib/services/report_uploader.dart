@@ -5,22 +5,36 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 
 import 'api_service.dart';
+import 'beacon_queue.dart';
 import 'report_queue.dart';
+import 'signed_queue.dart';
 
+/// Sends the signed lines of one queue to one address, oldest first.
 class ReportUploader {
-  ReportUploader({ReportQueue? queue, http.Client? client, Random? random})
-    : _queue = queue ?? ReportQueue.instance,
-      _client = client ?? http.Client(),
-      _random = random ?? Random();
+  ReportUploader({
+    SignedQueue? queue,
+    http.Client? client,
+    Random? random,
+    this._path = '/reports',
+  }) : _queue = queue ?? ReportQueue.instance,
+       _client = client ?? http.Client(),
+       _random = random ?? Random();
 
   static final ReportUploader instance = ReportUploader();
+
+  /// Has its own retry delay, so waiting positions never hold up a report.
+  static final ReportUploader beacons = ReportUploader(
+    queue: BeaconQueue.instance,
+    path: '/beacons/device',
+  );
 
   static const _requestTimeout = Duration(seconds: 10);
   static const _firstDelayMs = 2000;
   static const _maxDelayMs = 300000;
   static const _finalStatuses = {400, 401, 403, 409, 413, 422};
 
-  final ReportQueue _queue;
+  final SignedQueue _queue;
+  final String _path;
   final http.Client _client;
   final Random _random;
 
@@ -87,13 +101,13 @@ class ReportUploader {
 
   /// Returns null when this report is finished, or the server's minimum
   /// wait when it stays in the queue.
-  Future<Duration?> _send(QueuedReport report) async {
+  Future<Duration?> _send(QueuedLine report) async {
     final http.Response response;
 
     try {
       response = await _client
           .post(
-            Uri.parse('${ApiService.baseUrl}/reports'),
+            Uri.parse('${ApiService.baseUrl}$_path'),
             headers: {'Content-Type': 'application/json'},
             body: report.line,
           )
