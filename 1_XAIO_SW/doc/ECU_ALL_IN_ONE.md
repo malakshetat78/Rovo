@@ -46,6 +46,9 @@ OV3660 camera: one photo every 5 s, checked as a JPEG (runs alongside; no hazard
   flash. When no other report is waiting, one such report is tried again about every 30 s.
 - Reports the backend would refuse as too old are deleted and counted: potholes after 47 hours, others after 13
   days. When the store is full, the oldest speed bump goes first: potholes are more dangerous.
+- **Beacons** (`ICVSP_ECU_BEACONS`, off by default): one signed position a second while the car moves, ten in a batch, to
+  the phone only. They wait in RAM (one hour of driving, then the oldest is overwritten) and go after every report.
+  `detector_on` is true only if the detector worked during the whole time since the point before.
 
 ## The status line (every 5 s)
 
@@ -53,7 +56,7 @@ OV3660 camera: one photo every 5 s, checked as a JPEG (runs alongside; no hazard
 ECU t=..s | IMU ok 100/s used=../s gaps=.. clipped=.. lost=.. | GNSS bytes=.. sentences=.. sats=.. quality=..
 fix=yes/no time=yes/no speed=..km/h | app=running | CAM ok=.. fail=.. restarts=.. | BLE subscribed acked=..
 | STORE waiting=.. unsaved=.. expired=.. dropped=.. missed=.. flash_errors=..
-| WIFI online stored=.. ... | signed=.. | RAM internal=.. min=.. block=.. psram=..
+| BEACONS waiting=.. dropped=.. | WIFI online stored=.. ... | signed=.. | RAM internal=.. min=.. block=.. psram=..
 | stack app=.. store=.. cam=.. net=.. | worst_loop=..us
 ```
 
@@ -65,6 +68,8 @@ well above 0 and `stack` values above ~500 bytes. `STORE unsaved`, `missed` and 
 - IMU mounting (menuconfig, **All-in-one ECU: how the IMU sits in the car**): flat with the sensor's X arrow
   forward (default) or Y arrow forward.
 - Camera period: **All-in-one ECU: milliseconds between camera photos**.
+- Beacons: **All-in-one ECU: send the car's signed positions (beacons) to the phone**. Turn it on only with an app that
+  accepts beacon batches: without its ACK, every try can delay the next report by a few seconds.
 - Wi-Fi: `sdkconfig.local` (copy `sdkconfig.local.example`). Empty Wi-Fi name: phone only.
 
 ## Known limits
@@ -73,6 +78,8 @@ well above 0 and `stack` values above ~500 bytes. `STORE unsaved`, `missed` and 
 - The flash store has laptop tests only. A real power cut and the effect of flash writes on the IMU rate (`gaps`) are
   not measured yet. A report signed in the last moment before a power cut can still be lost.
 - Reports waiting for Wi-Fi are kept in RAM only: lost on a reboot. The copy for the phone is safe in flash.
+- Beacons have laptop tests only. Signing a batch every 10 s runs in the IMU loop, and its time on the chip is not
+  measured yet.
 - Stored reports contain positions and are not encrypted in flash.
 - The new partition table must be flashed with the app (`idf.py flash` does it). With the old table the ECU prints
   `RAM ONLY` at start and works as before. The device key and the IMU calibration are kept.

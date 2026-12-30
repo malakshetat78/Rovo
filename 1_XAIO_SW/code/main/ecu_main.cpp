@@ -4,8 +4,9 @@
 //                          -> detect -> fuse -> sign (Ed25519). Each signed report is copied to the store queue and,
 //                          when Wi-Fi is set up, to the Wi-Fi queue; the app task never waits for either.
 //   store task (core 0)    saves each report in flash, so a power cut does not lose it, and removes expired ones.
-//   BLE (NimBLE)           sends the oldest stored report to the phone (same GATT service and ACK rules as T-016). The
-//                          report is deleted only after the phone's ACK.
+//                          Signed positions (beacons, off by default) are kept in RAM only.
+//   BLE (NimBLE)           sends one message at a time to the phone, reports before beacons (same GATT service and ACK
+//                          rules as T-016). A message is deleted only after the phone's ACK.
 //   delivery task (core 0) only when a Wi-Fi name is set in sdkconfig.local: Wi-Fi link + Uplink -> POST /reports.
 //   camera task (core 0)   one QVGA photo every CONFIG_ICVSP_ECU_CAMERA_PERIOD_MS, checked as a JPEG. There is no
 //                          hazard detection from photos on the chip yet (no AI model), so photos are not fused.
@@ -21,6 +22,7 @@
 #include <string>
 #include <sys/time.h>
 
+#include "beacon_ring.h"
 #include "ble_test.h"
 #include "board_pins.h"
 #include "device_identity.h"
@@ -46,6 +48,7 @@
 #include "nvs_flash.h"
 #include "nvs_report_flash.h"
 #include "nvs_secret_store.h"
+#include "phone_outbox.h"
 #include "report_store.h"
 #include "sdkconfig.h"
 #include "sense_camera.h"
@@ -63,6 +66,11 @@ constexpr UBaseType_t kStoreQueueDepth = 8;  // hand-off to the store task (the 
 constexpr uint32_t kStoreMaintainMs = 60000;
 constexpr UBaseType_t kWifiQueueDepth = 4; // hand-off to the delivery task (which has its own 32-report queue)
 constexpr bool kWifiEnabled = CONFIG_ICVSP_WIFI_SSID[0] != '\0';
+#if CONFIG_ICVSP_ECU_BEACONS
+constexpr bool kBeaconsEnabled = true;
+#else
+constexpr bool kBeaconsEnabled = false;
+#endif
 
 struct Line {
     char s[ReportQueue::kMaxLine];
@@ -74,10 +82,8 @@ float random_unit() { return (esp_random() >> 8) * (1.0f / 16777216.0f); }
 QueueHandle_t g_store_q = nullptr;
 SemaphoreHandle_t g_store_lock = nullptr;
 ReportStore* g_store = nullptr;  // used under g_store_lock
-uint32_t g_sending_id = 0;       // the stored report the BLE task is sending (BLE task only)
-uint32_t g_set_aside_ms = 0;     // when the phone last did not accept a report (BLE task only)
-bool g_sending_retry = false;    // that report was set aside before (BLE task only)
-bool g_retry_now = false;        // the phone took such a report: try the next one without a pause (BLE task only)
+BeaconRing* g_beacons = nullptr; // used under g_store_lock
+PhoneOutbox* g_outbox = nullptr; // used under g_store_lock
 QueueHandle_t g_wifi_q = nullptr;
 std::atomic<bool> g_clock_set{false};  // system clock set from GNSS (needed for HTTPS certificate dates)
 std::atomic<uint32_t> g_signed{0}, g_store_missed{0}, g_wifi_dropped{0};
@@ -111,42 +117,40 @@ void sink(const char* line, void*)  // called by Device on the app task: copy an
     if (kWifiEnabled && xQueueSend(g_wifi_q, &l, 0) != pdTRUE) ++g_wifi_dropped;
 }
 
+void beacon_sink(const char* line, void*)  // called by Device on the app task, like sink()
+{
+    static Line l;
+    const size_t n = strnlen(line, sizeof l.s);
+    if (n >= sizeof l.s) {
+        ++g_store_missed;
+        return;
+    }
+    std::memcpy(l.s, line, n + 1);
+    if (xQueueSend(g_store_q, &l, 0) != pdTRUE) ++g_store_missed;
+}
+
 struct StoreLock {
     StoreLock() { xSemaphoreTake(g_store_lock, portMAX_DELAY); }
     ~StoreLock() { xSemaphoreGive(g_store_lock); }
 };
 
-std::string next_ble_report()  // called by the BLE task; empty = nothing waiting
+std::string next_ble_message()  // called by the BLE task; empty = nothing waiting
 {
     static Line l;
     StoreLock lock;
-    g_sending_id = g_store->front(l.s);
-    g_sending_retry = false;
-    // Only reports the phone did not accept are left: after a pause, offer one of them again. A new report waits for
-    // that one at most.
-    if (g_sending_id == 0 && (g_retry_now || now_ms() - g_set_aside_ms >= CONFIG_ICVSP_BLE_STALL_RETRY_MS) &&
-        g_store->retry_set_aside()) {
-        g_sending_id = g_store->front(l.s);
-        g_sending_retry = true;
-    }
-    return g_sending_id ? std::string(l.s) : std::string();
+    return g_outbox->next(now_ms(), l.s) ? std::string(l.s) : std::string();
 }
 
-void ble_report_acked()  // called by the BLE task: the phone has saved the report
+void ble_message_acked()  // called by the BLE task: the phone has saved the message
 {
     StoreLock lock;
-    g_store->remove(g_sending_id);
-    g_sending_id = 0;
-    if (g_sending_retry) g_retry_now = true;
+    g_outbox->acked();
 }
 
-void ble_report_not_acked()  // called by the BLE task: keep the report, send the others first
+void ble_message_not_acked()  // called by the BLE task: keep the message, send the others first
 {
     StoreLock lock;
-    g_store->set_aside(g_sending_id);
-    g_sending_id = 0;
-    g_set_aside_ms = now_ms();
-    g_retry_now = false;
+    g_outbox->not_acked(now_ms());
 }
 
 int64_t utc_now_ms()  // 0 until GNSS has set the clock
@@ -166,7 +170,10 @@ void store_task(void*)
         const bool maintain = static_cast<int32_t>(now - next_maintain) >= 0;
         if (!got && !maintain) continue;
         StoreLock lock;
-        if (got && !g_store->add(l.s)) ++g_store_missed;
+        if (got) {
+            const bool beacons = std::strncmp(l.s, "{\"beacons\":", 11) == 0;
+            if (!(beacons ? g_beacons->push(l.s) : g_store->add(l.s))) ++g_store_missed;
+        }
         if (maintain) {
             g_store->maintain(utc_now_ms());
             next_maintain = now + kStoreMaintainMs;
@@ -178,13 +185,18 @@ void start_store()
 {
     static NvsReportFlash flash;
     const bool saved = flash.begin();
-    // 143 KB: in PSRAM, like the other report buffers.
+    // 143 KB and 390 KB: in PSRAM, like the other report buffers.
     void* mem = heap_caps_malloc(sizeof(ReportStore), MALLOC_CAP_SPIRAM);
+    void* ring = heap_caps_malloc(sizeof(BeaconRing), MALLOC_CAP_SPIRAM);
     g_store_q = xQueueCreateWithCaps(kStoreQueueDepth, sizeof(Line), MALLOC_CAP_SPIRAM);
     g_store_lock = xSemaphoreCreateMutex();
-    if (mem == nullptr || g_store_q == nullptr || g_store_lock == nullptr) halt("no memory for the report store");
+    if (mem == nullptr || ring == nullptr || g_store_q == nullptr || g_store_lock == nullptr)
+        halt("no memory for the report store");
     g_store = new (mem) ReportStore(saved ? &flash : nullptr);
     g_store->load();
+    g_beacons = new (ring) BeaconRing();
+    static PhoneOutbox outbox(*g_store, *g_beacons, CONFIG_ICVSP_BLE_STALL_RETRY_MS);
+    g_outbox = &outbox;
     std::printf("ECU report store: %s, %" PRIu32 " report(s) from before the restart, %" PRIu32 " unreadable\n",
                 saved ? "flash" : "RAM ONLY, a restart loses waiting reports", g_store->stats().restored,
                 g_store->stats().flash_errors);
@@ -321,7 +333,8 @@ void app_task(void* arg)
     uint32_t seen_lost = 0, next_status = now_ms() + kStatusEveryMs, next_clock = 0;
     uint32_t last_samples = 0, last_used = 0, worst_loop_us = 0;
     ReportStore::Stats store;
-    size_t store_size = 0, store_unsaved = 0;
+    size_t store_size = 0, store_unsaved = 0, beacons_waiting = 0;
+    uint32_t beacons_dropped = 0;
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(kAppPeriodMs));
@@ -355,6 +368,8 @@ void app_task(void* arg)
                 store = g_store->stats();
                 store_size = g_store->size();
                 store_unsaved = g_store->unsaved();
+                beacons_waiting = g_beacons->size();
+                beacons_dropped = g_beacons->dropped();
                 xSemaphoreGive(g_store_lock);
             }
             const uint32_t samples = imu.samples(), used = app.imu_samples();
@@ -362,7 +377,8 @@ void app_task(void* arg)
                         " lost=%" PRIu32 " | GNSS bytes=%" PRIu32 " sentences=%" PRIu32 " sats=%u quality=%d fix=%s time=%s"
                         " speed=%.0fkm/h | app=%s | CAM ok=%" PRIu32 " fail=%" PRIu32 " restarts=%" PRIu32
                         " | BLE %s acked=%" PRIu32 " | STORE waiting=%u unsaved=%u expired=%" PRIu32 " dropped=%" PRIu32
-                        " missed=%" PRIu32 " flash_errors=%" PRIu32 " | WIFI %s stored=%" PRIu32
+                        " missed=%" PRIu32 " flash_errors=%" PRIu32 " | BEACONS waiting=%u dropped=%" PRIu32
+                        " | WIFI %s stored=%" PRIu32
                         " refused=%" PRIu32 " send_fail=%" PRIu32 " not_registered=%" PRIu32 " queued=%" PRIu32
                         " dropped=%" PRIu32 " | signed=%" PRIu32 " | RAM internal=%u min=%u block=%u psram=%u"
                         " | stack app=%" PRIu32 " store=%" PRIu32 " cam=%" PRIu32 " net=%" PRIu32
@@ -375,6 +391,7 @@ void app_task(void* arg)
                         ble.subscribed ? "subscribed" : (ble.connected ? "connected" : "advertising"), ble.acked,
                         static_cast<unsigned>(store_size), static_cast<unsigned>(store_unsaved), store.expired,
                         store.dropped, g_store_missed.load(), store.flash_errors,
+                        static_cast<unsigned>(beacons_waiting), beacons_dropped,
                         net_text(g_net_state), g_stored.load(), g_refused.load(), g_send_fail.load(), g_not_prov.load(),
                         g_wifi_queued.load(), g_wifi_dropped.load(), g_signed.load(),
                         static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
@@ -428,7 +445,9 @@ extern "C" void app_main(void)
     std::printf("ECU device=%s boot_id=%" PRIu32 " key=%s public_key=%s\n", device_id, boot_id, to_string(ks), pk);
 
     start_store();
-    start_ble_link(next_ble_report, ble_report_acked, ble_report_not_acked);
+    if (kBeaconsEnabled) device.set_beacon_sink(beacon_sink, nullptr);
+    std::printf("ECU beacons (signed positions for the phone): %s\n", kBeaconsEnabled ? "on" : "off");
+    start_ble_link(next_ble_message, ble_message_acked, ble_message_not_acked);
 
     if (kWifiEnabled) {
         g_wifi_q = xQueueCreateWithCaps(kWifiQueueDepth, sizeof(Line), MALLOC_CAP_SPIRAM);

@@ -12,6 +12,8 @@ from unittest import mock
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 
 from icvsp_backend.app import create_app
@@ -20,7 +22,7 @@ from icvsp_backend.auth import AuthUnavailable, InvalidToken, SupabaseVerifier
 from icvsp_backend.store import Store
 from icvsp_backend.store_errors import StoreUnavailable
 
-from tests.test_api import ADMIN, GOLDEN, T0, T0_MS, Base, Car
+from tests.test_api import ADMIN, GOLDEN, GOLDEN_BEACONS, T0, T0_MS, Base, Car
 
 LAT, LON = 30.0444, 31.2357
 HOUR, DAY = 3600, 24 * 3600
@@ -759,6 +761,15 @@ class DeviceBeacons(Case):
         self.assertEqual(r.json(), {"status": "accepted", "ack": "stored", "msg_id": "car-a-1-b1",
                                     "device_id": "car-a", "points": 10})
         self.assertEqual(self.stored(), [("car-a", T0 + k, False) for k in range(10)])
+
+    def test_golden_batches_from_the_device_code_are_accepted(self):
+        """The lines are written by the firmware's own code (test_beacons), signed with the test key 0x11 x 32."""
+        key = Ed25519PrivateKey.from_private_bytes(b"\x11" * 32)
+        self.register("car-a", key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex())
+        for line in GOLDEN_BEACONS:
+            r = self.send(line.encode())
+            self.assertEqual((r.status_code, r.json()["status"]), (201, "accepted"), r.text)
+        self.assertEqual(self.stored(), [("car-a", T0 - 20 + k, k > 0) for k in range(20)])
 
     def test_repeated_batch_is_a_duplicate_and_stores_nothing_twice(self):
         line = self.car("car-a").beacons(self.points())

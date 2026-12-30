@@ -9,14 +9,13 @@ namespace icvsp {
 namespace {
 
 // Writes the bytes to be signed into buf; returns the length, or 0 if they do not fit.
-size_t signed_bytes(const MessageHeader& h, const uint8_t* payload, size_t len, uint8_t* buf) {
-    static const char kDomain[] = "ICVSP-v1";
-    const size_t ls = std::strlen(h.sender), lm = std::strlen(h.msg_id);
-    const size_t total = sizeof kDomain + ls + 1 + lm + 1 + 8 + len;  // sizeof includes the 0x00
+size_t signed_bytes(const char* domain, const MessageHeader& h, const uint8_t* payload, size_t len, uint8_t* buf) {
+    const size_t ld = std::strlen(domain), ls = std::strlen(h.sender), lm = std::strlen(h.msg_id);
+    const size_t total = ld + 1 + ls + 1 + lm + 1 + 8 + len;
     if (total > kMaxSignedBytes) return 0;
     uint8_t* p = buf;
-    std::memcpy(p, kDomain, sizeof kDomain);
-    p += sizeof kDomain;
+    std::memcpy(p, domain, ld + 1);
+    p += ld + 1;
     std::memcpy(p, h.sender, ls + 1);
     p += ls + 1;
     std::memcpy(p, h.msg_id, lm + 1);
@@ -34,18 +33,18 @@ void keypair_from_seed(uint8_t seed[32], uint8_t secret_key[64], uint8_t public_
 }
 
 bool sign_message(const uint8_t secret_key[64], const MessageHeader& h, const uint8_t* payload, size_t len,
-                  uint8_t signature[64]) {
+                  uint8_t signature[64], const char* domain) {
     uint8_t buf[kMaxSignedBytes];
-    const size_t n = signed_bytes(h, payload, len, buf);
+    const size_t n = signed_bytes(domain, h, payload, len, buf);
     if (!n) return false;
     crypto_ed25519_sign(signature, secret_key, buf, n);
     return true;
 }
 
 bool verify_message(const uint8_t public_key[32], const MessageHeader& h, const uint8_t* payload, size_t len,
-                    const uint8_t signature[64]) {
+                    const uint8_t signature[64], const char* domain) {
     uint8_t buf[kMaxSignedBytes];
-    const size_t n = signed_bytes(h, payload, len, buf);
+    const size_t n = signed_bytes(domain, h, payload, len, buf);
     if (!n) return false;
     return crypto_ed25519_check(signature, public_key, buf, n) == 0;
 }

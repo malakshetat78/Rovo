@@ -42,13 +42,14 @@ goes here.
 | Field | Rule |
 |---|---|
 | Point | `[utc_ms, lat, lon, speed_mps, heading_deg, detector_on]`, 1 to 10 of them, each later than the one before |
-| `detector_on` | `true` only when the detector could have reported a hazard at that moment |
+| `detector_on` | `true` only when the detector worked without a break since the point before, at 8 km/h or more, with a position good to 12 m |
 | `msg_id` | `<device_id>-<boot_id>-b<batch_seq>` |
 | Signed bytes | As for a report, but starting with `ICVSP-beacon-v1` in place of `ICVSP-v1` |
 | Too old | Refused after 14 days, `stale` |
 
-Backend support comes first: the device and the app do not send this message yet. Once a car's device does, the app must
-stop sending its own positions for that car to `POST /beacons`: mixed points hide real passes.
+The device firmware can send this message, but it is switched off (`ICVSP_ECU_BEACONS`) until the app accepts it. Once a
+car's device sends it, the app must stop sending its own positions for that car to `POST /beacons`: mixed points hide
+real passes.
 
 ## Who holds the message when
 

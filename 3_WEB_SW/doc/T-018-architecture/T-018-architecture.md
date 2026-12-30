@@ -32,7 +32,8 @@ being lost. The trust engine decides if it is real, and the next driver on that 
 
 ### F2. Beacon (blue)
 
-1. The beacon builder (5) makes one point for each GNSS second with a valid position.
+1. The beacon builder (5) makes one point for each GNSS second with a valid position. A car standing still
+   makes none.
 2. Ten points form one signed batch, kept in the beacon ring (8).
 3. Batches within 10 s of a report are also saved in flash next to it. The later ones are added when they exist: the
    report never waits for them.
@@ -65,11 +66,11 @@ Paths are short: `ECU` = `1_XAIO_SW/code`, `APP` = `2_FLUTTER_SW/code/lib`, `WEB
 | 2 | GNSS | Time, place and speed | `ECU/components/icvsp_gnss` | Done | T-014 on the board |
 | 3 | Detector + fusion | Decides pothole or speed bump | `ECU/components/icvsp_core` | Partial | Limits come from simulated drives. No road test yet |
 | 4 | Hazard report | One signed, fixed message | `ECU/components/icvsp_core/device.cpp`, `signer.cpp` | Done | T-016 TC-BLE-10: 7 of 7 signed test reports |
-| 5 | Beacon builder | Shows where the car was | none | To build | Step 5 |
+| 5 | Beacon builder | Shows where the car was | `ECU/components/icvsp_core/beacon_builder.cpp` | Partial | `test_beacons`, and the backend accepts its batches. Switched off until the app accepts them. Not run on the board |
 | 6 | Device identity | Signs reports and beacons | `nvs` partition | Done | Used in TC-BLE-10 |
 | 7 | Report store | A power cut must not lose reports | `ECU/components/icvsp_board/report_store.cpp`, `ECU/main/nvs_report_flash.cpp` | Partial | `test_report_store` on the laptop. Based on the NVS queue in `feat/ble-durable-nvs-queue`. Missing: a run on the board (TC-ECU-11 to 13) |
-| 8 | Beacon ring | Holds beacons while the phone is away | none | To build | Step 5 |
-| 9 | BLE sender | Delivers one message at a time | `ECU/components/icvsp_ble/ble_test.cpp` | Partial | Reports pass T-016. A report the phone refuses is set aside and tried again later. Missing: beacons |
+| 8 | Beacon ring | Holds beacons while the phone is away | `ECU/components/icvsp_board/beacon_ring.cpp` | Partial | `test_phone_outbox`. One hour of driving, in RAM. Not run on the board |
+| 9 | BLE sender | Delivers one message at a time | `ECU/components/icvsp_ble/ble_test.cpp` | Partial | Reports pass T-016. A report the phone refuses is set aside and tried again later. Beacons go after reports (`test_phone_outbox`). Not run on the board |
 | 10 | BLE receiver | Saves, then sends the ACK | `shahesta/t018-app-ble` | Branch | #48, with unit tests. The version before it passed T-016 run 2. Missing: beacon batches |
 | 11 | Phone store | Keeps data when there is no internet | `APP/services/report_queue.dart` | Partial | Section 5, rules 3 and 4. Missing: beacon batches |
 | 12 | Uploader | Sends the same bytes, with retry | `APP/services/report_uploader.dart` | Partial | `report_upload_test.dart`. Missing: beacon batches |
@@ -86,18 +87,20 @@ Paths are short: `ECU` = `1_XAIO_SW/code`, `APP` = `2_FLUTTER_SW/code/lib`, `WEB
 local run. CI covers the engine, the backend and the firmware logic. **CI does not run the app's
 tests**, and they were not run for this review, so part 19 is not Done yet.
 
-**The largest unproven point:** all ECU parts run together in one firmware that has never run on the board. Its 13
-test cases (TC-ECU-01 to 13) are still "not run".
+**The largest unproven point:** all ECU parts run together in one firmware that has never run on the board. Its 15
+test cases (TC-ECU-01 to 15) are still "not run".
 
 ## 4. Messages
 
 | Message | Format | Signed text starts with | Status |
 |---|---|---|---|
 | Hazard report | `{"event":{…},"sender","msg_id","utc_ms","signature"}` | `ICVSP-v1` | Exists, does not change |
-| Beacon batch | `{"beacons":{"schema_version","device_id","boot_id","batch_seq","points":[…]},"sender","msg_id","utc_ms","signature"}` | `ICVSP-beacon-v1` | Backend side done. The device does not send it yet |
+| Beacon batch | `{"beacons":{"schema_version","device_id","boot_id","batch_seq","points":[…]},"sender","msg_id","utc_ms","signature"}` | `ICVSP-beacon-v1` | Backend and device done, switched off on the device until the app accepts it |
 
 - A point is `[utc_ms, lat, lon, speed_mps, heading_deg, detector_on]`.
-- `detector_on` is true only when the IMU is healthy and calibrated, GNSS time is valid and the speed is 8 km/h or more.
+- `detector_on` is true only when the IMU is healthy and calibrated, GNSS time is valid, the speed is 8 km/h or more and
+  the position is good to 12 m. It must hold for the whole time since the point before, because the engine reads two
+  neighbouring "on" points as a silent pass.
 - `msg_id` of a batch is `<device_id>-<boot_id>-b<batch_seq>`.
 - The first JSON key tells the phone which message it received.
 - The different signed prefix means a beacon can never pass as a report.
@@ -174,7 +177,7 @@ Each step is one branch and one pull request, reviewed by the owner of that code
 | 3 | Trust engine rules R1 and R2 | 17 | No | All old tests pass, and the before and after simulation is attached |
 | 4 | Report store in flash, retry and expiry | 7, 9 | Board, at the end | 5 waiting reports survive a power cut and arrive once |
 | 5 | Beacons: format, builder, ring, endpoint | 5, 8, 9, 11, 12, 15 | Board, at the end | A changed, old or repeated batch gets the right answer. Every report has a beacon within 5 s |
-| 6 | Run the all-in-one firmware | 1 to 9 | Board and a drive | TC-ECU-01 to 08 and 10 to 13 have results (09 needs Wi-Fi, which is off) |
+| 6 | Run the all-in-one firmware | 1 to 9 | Board and a drive | TC-ECU-01 to 08 and 10 to 15 have results (09 needs Wi-Fi, which is off) |
 | 7 | Background service | 13 | Phone | Reports arrive with the screen off for 30 minutes |
 | 8 | End-to-end test | all | Two boards and a drive | Section 8 has a result for every check |
 

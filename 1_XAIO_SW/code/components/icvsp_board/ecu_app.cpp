@@ -34,6 +34,13 @@ void EcuApp::tick(uint32_t now_ms) {
             ++imu_samples_;
         }
     }
+
+    if (state_ != State::Running) return;
+    if (gnss_.positions() != seen_positions_) {
+        seen_positions_ = gnss_.positions();
+        device_.on_position(now_ms, fix, imu_.calibrated());
+    }
+    device_.poll_beacons(now_ms);
 }
 
 }  // namespace icvsp

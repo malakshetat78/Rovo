@@ -8,10 +8,10 @@ namespace icvsp {
 // (RFC 8032, SHA-512), so the backend can verify with any common library (Python `cryptography`, libsodium).
 //
 // The signed bytes are
-//     "ICVSP-v1" 0x00 sender 0x00 msg_id 0x00 utc_ms(8 bytes, big-endian) payload
+//     domain 0x00 sender 0x00 msg_id 0x00 utc_ms(8 bytes, big-endian) payload
 // so the sender, message ID and time used by the replay check are covered by the signature and can be
-// checked without parsing the payload. The fixed prefix keeps these signatures from being valid for
-// anything else signed with the same key.
+// checked without parsing the payload. Reports and beacons have different domains, so a signature on one is
+// never valid for the other, or for anything else signed with the same key.
 //
 // Key storage and registration are out of scope here (cybersecurity team): on the ESP32-S3 the private
 // key should live in encrypted flash with secure boot enabled.
@@ -23,16 +23,18 @@ struct MessageHeader {
 };
 
 constexpr size_t kMaxSignedBytes = 1024;
+constexpr char kReportDomain[] = "ICVSP-v1";
+constexpr char kBeaconDomain[] = "ICVSP-beacon-v1";
 
 // Derives the key pair from a 32-byte random seed. The seed is wiped.
 void keypair_from_seed(uint8_t seed[32], uint8_t secret_key[64], uint8_t public_key[32]);
 
 // Returns false if the message is too long (more than kMaxSignedBytes in total).
 bool sign_message(const uint8_t secret_key[64], const MessageHeader& h, const uint8_t* payload, size_t len,
-                  uint8_t signature[64]);
+                  uint8_t signature[64], const char* domain = kReportDomain);
 
 bool verify_message(const uint8_t public_key[32], const MessageHeader& h, const uint8_t* payload, size_t len,
-                    const uint8_t signature[64]);
+                    const uint8_t signature[64], const char* domain = kReportDomain);
 
 // Lower-case hex. out must hold 2*len+1 characters.
 void to_hex(const uint8_t* data, size_t len, char* out);

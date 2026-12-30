@@ -3,6 +3,7 @@
 // reaches POST /reports and nothing is reported before GNSS time is known.
 #include <unity.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -197,6 +198,34 @@ void test_pothole_report_is_signed_queued_while_offline_and_delivered_later() {
     TEST_ASSERT_TRUE(verify_message(r.pk, h, reinterpret_cast<const uint8_t*>(event.data()), event.size(), sig));
 }
 
+void test_a_report_has_signed_positions_of_the_same_car_around_it() {
+    Rig r;
+    std::vector<std::string> batches;
+    r.device->set_beacon_sink([](const char* line, void* out) {
+        static_cast<std::vector<std::string>*>(out)->emplace_back(line);
+    }, &batches);
+    drive(r, true);
+    TEST_ASSERT_EQUAL_size_t(1, r.https.bodies.size());
+    const long long hazard = std::atoll(field(r.https.bodies[0], "utc_ms").c_str());
+    TEST_ASSERT_EQUAL_size_t(2, batches.size());  // positions from 3 s to 30 s: the third batch is not full
+
+    std::vector<long long> times;
+    long long nearest = 1000000;
+    size_t off = 0;
+    for (const std::string& line : batches) {
+        TEST_ASSERT_EQUAL_STRING("ecu-test-01", field(line, "sender").c_str());
+        for (size_t p = line.find("[["); (p = line.find("[1", p)) != std::string::npos; ++p) {
+            times.push_back(std::atoll(line.c_str() + p + 1));
+            nearest = std::min(nearest, std::llabs(times.back() - hazard));
+        }
+        for (size_t p = 0; (p = line.find("false]", p)) != std::string::npos; ++p) ++off;
+    }
+    TEST_ASSERT_EQUAL_size_t(20, times.size());
+    for (size_t i = 1; i < times.size(); ++i) TEST_ASSERT_EQUAL_INT64(1000, times[i] - times[i - 1]);
+    TEST_ASSERT_TRUE(nearest <= 1000);     // the engine looks for one within 5 s
+    TEST_ASSERT_EQUAL_size_t(1, off);      // only the first point: the IMU loop never lost a sample
+}
+
 void test_old_and_pre_time_imu_samples_are_dropped() {
     Rig r;
     r.imu.samples = {{500, 0, 0, 9.81f},    // taken before GNSS time was known, read late
@@ -292,6 +321,7 @@ int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_waits_for_gnss_time_before_using_the_imu);
     RUN_TEST(test_pothole_report_is_signed_queued_while_offline_and_delivered_later);
+    RUN_TEST(test_a_report_has_signed_positions_of_the_same_car_around_it);
     RUN_TEST(test_old_and_pre_time_imu_samples_are_dropped);
     RUN_TEST(test_sample_age_limit_is_exact_and_future_samples_are_refused);
     RUN_TEST(test_samples_are_still_used_after_25_days_of_running);
